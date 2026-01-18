@@ -1,0 +1,271 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// === Пользователи ===
+model User {
+  id        Int      @id @default(autoincrement())
+  login     String   @unique
+  password  String
+  firstName String?  @map("first_name")
+  lastName  String?  @map("last_name")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("users")
+}
+
+// === Эмитенты ===
+model Emitent {
+  id              Int       @id @default(autoincrement())
+  fullName        String    @map("full_name")
+  shortName       String?   @map("short_name")
+  directorCompany String?   @map("director_company")
+  legalAddress    String?   @map("legal_address")
+  postalAddress   String?   @map("postal_address")
+  phoneNumber     String?   @map("phone_number")
+  email           String?
+  bankName        String?   @map("bank_name")
+  bankAccount     String?   @map("bank_account")
+  idNumber        String?   @map("id_number")
+  capital         Decimal?
+  contractDate    DateTime? @map("contract_date")
+
+  emissions    Emission[]
+  securities   Security[]
+  transactions Transaction[]
+  dividends    Dividend[]
+  journals     Journal[]
+
+  @@map("emitents")
+}
+
+// === Эмиссии ===
+model Emission {
+  id          Int       @id @default(autoincrement())
+  regNumber   String    @map("reg_number")
+  releaseDate DateTime? @map("release_date")
+  nominal     Decimal
+  startCount  Int       @map("start_count")
+  count       Int // остаток нераспределенных
+
+  typeId    Int          @map("type_id")
+  type      EmissionType @relation(fields: [typeId], references: [id])
+  emitentId Int          @map("emitent_id")
+  emitent   Emitent      @relation(fields: [emitentId], references: [id])
+
+  securities   Security[]
+  transactions Transaction[]
+
+  @@map("emissions")
+}
+
+model EmissionType {
+  id        Int        @id @default(autoincrement())
+  name      String // "Простые", "Привилегированные"
+  emissions Emission[]
+
+  @@map("emission_types")
+}
+
+// === Держатели ===
+model Holder {
+  id             Int     @id @default(autoincrement())
+  name           String
+  actualAddress  String? @map("actual_address")
+  legalAddress   String? @map("legal_address")
+  phoneNumber    String? @map("phone_number")
+  email          String?
+  passportType   String? @map("passport_type")
+  passportNumber String? @map("passport_number")
+  passportAgency String? @map("passport_agency")
+  inn            String?
+
+  typeId     Int             @map("holder_type")
+  type       HolderType      @relation(fields: [typeId], references: [id])
+  statusId   Int?            @map("holder_status")
+  status     HolderStatus?   @relation(fields: [statusId], references: [id])
+  districtId Int?            @map("district_id")
+  district   HolderDistrict? @relation(fields: [districtId], references: [id])
+
+  securities       Security[]
+  transactionsFrom Transaction[]         @relation("holder_from")
+  transactionsTo   Transaction[]         @relation("holder_to")
+  pledgesGiven     SecurityPledge[]      @relation("pledger")
+  pledgesReceived  SecurityPledge[]      @relation("pledgee")
+  dividendTx       DividendTransaction[]
+
+  @@map("holders")
+}
+
+model HolderType {
+  id      Int      @id @default(autoincrement())
+  name    String // "Физ. лицо", "Юр. лицо"
+  holders Holder[]
+
+  @@map("holder_types")
+}
+
+model HolderStatus {
+  id      Int      @id @default(autoincrement())
+  name    String
+  holders Holder[]
+
+  @@map("holder_statuses")
+}
+
+model HolderDistrict {
+  id      Int      @id @default(autoincrement())
+  name    String // Страна/регион
+  holders Holder[]
+
+  @@map("holder_districts")
+}
+
+// === Ценные бумаги ===
+model Security {
+  id            Int       @id @default(autoincrement())
+  quantity      Int
+  purchasedDate DateTime? @map("purchased_date")
+
+  holderId   Int      @map("holder_id")
+  holder     Holder   @relation(fields: [holderId], references: [id], onDelete: Cascade)
+  emitentId  Int      @map("emitent_id")
+  emitent    Emitent  @relation(fields: [emitentId], references: [id], onDelete: Cascade)
+  emissionId Int      @map("emission_id")
+  emission   Emission @relation(fields: [emissionId], references: [id], onDelete: Cascade)
+
+  block        SecurityBlock?
+  pledgesOut   SecurityPledge[] @relation("security_pledger")
+  transactions Transaction[]
+
+  @@unique([holderId, emitentId, emissionId])
+  @@map("securities")
+}
+
+model SecurityBlock {
+  id          Int       @id @default(autoincrement())
+  securityId  Int       @unique @map("security_id")
+  security    Security  @relation(fields: [securityId], references: [id], onDelete: Cascade)
+  quantity    Int
+  blockDate   DateTime  @map("block_date")
+  unblockDate DateTime? @map("unblock_date")
+
+  @@map("security_blocks")
+}
+
+model SecurityPledge {
+  id              Int      @id @default(autoincrement())
+  securityId      Int      @map("security_id")
+  security        Security @relation("security_pledger", fields: [securityId], references: [id], onDelete: Cascade)
+  pledgerId       Int      @map("pledger_id")
+  pledger         Holder   @relation("pledger", fields: [pledgerId], references: [id])
+  pledgeeId       Int      @map("pledgee_id")
+  pledgee         Holder   @relation("pledgee", fields: [pledgeeId], references: [id])
+  pledgedQuantity Int      @map("pledged_quantity")
+
+  @@map("security_pledges")
+}
+
+// === Транзакции ===
+model Transaction {
+  id           Int      @id @default(autoincrement())
+  isExchange   Boolean  @default(false) @map("is_exchange")
+  quantity     Int
+  amount       Decimal?
+  contractDate DateTime @map("contract_date")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  operationId  Int                  @map("operation_id")
+  operation    TransactionOperation @relation(fields: [operationId], references: [id])
+  emitentId    Int                  @map("emitent_id")
+  emitent      Emitent              @relation(fields: [emitentId], references: [id])
+  emissionId   Int                  @map("emission_id")
+  emission     Emission             @relation(fields: [emissionId], references: [id])
+  holderFromId Int?                 @map("holder_from_id")
+  holderFrom   Holder?              @relation("holder_from", fields: [holderFromId], references: [id])
+  holderToId   Int?                 @map("holder_to_id")
+  holderTo     Holder?              @relation("holder_to", fields: [holderToId], references: [id])
+  securityId   Int?                 @map("security_id")
+  security     Security?            @relation(fields: [securityId], references: [id])
+  documentId   Int?                 @map("document_id")
+  document     Document?            @relation(fields: [documentId], references: [id])
+
+  @@map("transactions")
+}
+
+model TransactionOperation {
+  id           Int           @id @default(autoincrement())
+  name         String
+  code         String        @unique // SALE, DONATION, BLOCK...
+  group        String? // transfer, blocking, pledge, emission
+  transactions Transaction[]
+
+  @@map("transaction_operations")
+}
+
+// === Документы ===
+model Document {
+  id           Int           @id @default(autoincrement())
+  title        String
+  number       String?
+  date         DateTime?
+  transactions Transaction[]
+
+  @@map("documents")
+}
+
+// === Журнал изменений ===
+model Journal {
+  id         Int      @id @default(autoincrement())
+  title      String
+  changeType String   @map("change_type")
+  oldValue   Json?    @map("old_value")
+  newValue   Json?    @map("new_value")
+  emitentId  Int      @map("emitent_id")
+  emitent    Emitent  @relation(fields: [emitentId], references: [id])
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@map("journals")
+}
+
+// === Дивиденды ===
+model Dividend {
+  id                  Int      @id @default(autoincrement())
+  title               String
+  sharePrice          Decimal  @map("share_price")
+  percent             Decimal?
+  amountShare         Int      @map("amount_share")
+  amountShareCredited Decimal  @map("amount_share_credited")
+  amountShareDebited  Decimal  @map("amount_share_debited")
+  amountPay           Decimal  @map("amount_pay")
+  monthYear           String   @map("month_year")
+  dateCloseReestr     DateTime @map("date_close_reestr")
+
+  emitentId Int     @map("emitent_id")
+  emitent   Emitent @relation(fields: [emitentId], references: [id])
+
+  transactions DividendTransaction[]
+
+  @@map("dividends")
+}
+
+model DividendTransaction {
+  id            Int      @id @default(autoincrement())
+  shareCount    Int      @map("share_count")
+  percent       Decimal?
+  shareCredited Decimal  @map("share_credited")
+  shareDebited  Decimal  @map("share_debited")
+  amountPay     Decimal  @map("amount_pay")
+
+  dividendId Int      @map("dividend_id")
+  dividend   Dividend @relation(fields: [dividendId], references: [id], onDelete: Cascade)
+  holderId   Int      @map("holder_id")
+  holder     Holder   @relation(fields: [holderId], references: [id])
+
+  @@map("dividend_transactions")
+}
