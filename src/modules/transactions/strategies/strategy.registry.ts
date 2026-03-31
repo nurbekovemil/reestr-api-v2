@@ -4,6 +4,11 @@ import { transferStrategy } from './transfer.strategy';
 import { blockingStrategy, unblockingStrategy } from './blocking.strategy';
 import { pledgeStrategy, unpledgeStrategy } from './pledge.strategy';
 import { emissionStrategy } from './emission.strategy';
+import { redemptionStrategy } from './redemption.strategy';
+import { nominalDepositStrategy } from './nominal-deposit.strategy';
+import { trustManagementStrategy } from './trust-management.strategy';
+import { conversionStrategy } from './conversion.strategy';
+import { splitConsolidationStrategy } from './split-consolidation.strategy';
 import { BadRequestError } from '../../../utils/errors';
 
 class StrategyRegistry {
@@ -24,6 +29,11 @@ class StrategyRegistry {
       pledgeStrategy,
       unpledgeStrategy,
       emissionStrategy,
+      redemptionStrategy,
+      nominalDepositStrategy,
+      trustManagementStrategy,
+      conversionStrategy,
+      splitConsolidationStrategy,
     ];
 
     for (const strategy of allStrategies) {

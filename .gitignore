@@ -12,7 +12,9 @@ coverage/
 *.swp
 *.swo
 *~
-
+prisma/old reestr database/
 # Test files
 tests/e2e/**/*.spec.ts
 !tests/e2e/**/*.spec.ts.bak
+структура старой базы описание что где.txt
+положение.txt

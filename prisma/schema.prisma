@@ -16,6 +16,18 @@ model User {
   lastName  String?  @map("last_name")
   createdAt DateTime @default(now()) @map("created_at")
 
+  registryExtractIssues RegistryExtractIssue[]
+  createdEmitents      Emitent[]
+  createdEmissions     Emission[]
+  createdHolders       Holder[]
+  createdTransactions  Transaction[]
+  createdJournals      Journal[]
+  createdDividends     Dividend[]
+  createdDocuments     Document[]
+  createdCertificates  Certificate[]
+  createdDepositOrders DepositOrder[]
+  createdNotifications Notification[]
+
   @@map("users")
 }
 
@@ -34,12 +46,19 @@ model Emitent {
   idNumber        String?   @map("id_number")
   capital         Decimal?
   contractDate    DateTime? @map("contract_date")
+  createdById     Int?      @map("created_by_id")
+  createdBy       User?     @relation(fields: [createdById], references: [id], onDelete: SetNull)
 
-  emissions    Emission[]
-  securities   Security[]
-  transactions Transaction[]
-  dividends    Dividend[]
-  journals     Journal[]
+  emissions             Emission[]
+  securities            Security[]
+  transactions          Transaction[]
+  dividends             Dividend[]
+  journals              Journal[]
+  emitentAccounts       EmitentAccount[]
+  notifications         Notification[]
+  depositOrderItems     DepositOrderItem[]
+  documents             Document[]
+  registryExtractIssues RegistryExtractIssue[]
 
   @@map("emitents")
 }
@@ -51,24 +70,30 @@ model Emission {
   releaseDate DateTime? @map("release_date")
   nominal     Decimal
   startCount  Int       @map("start_count")
-  count       Int // остаток нераспределенных
+  count       Int // остаток нераспределенных (для обратной совместимости)
+  createdById Int?      @map("created_by_id")
+  createdBy   User?     @relation(fields: [createdById], references: [id], onDelete: SetNull)
 
   typeId    Int          @map("type_id")
   type      EmissionType @relation(fields: [typeId], references: [id])
   emitentId Int          @map("emitent_id")
   emitent   Emitent      @relation(fields: [emitentId], references: [id])
 
-  securities   Security[]
-  transactions Transaction[]
+  securities        Security[]
+  transactions      Transaction[]
+  emitentAccounts   EmitentAccount[]
+  depositOrderItems DepositOrderItem[]
 
   @@map("emissions")
 }
 
 model EmissionType {
   id        Int        @id @default(autoincrement())
+  code      String? // код вида акции (R1401)
   name      String // "Простые", "Привилегированные"
   emissions Emission[]
 
+  @@unique([code])
   @@map("emission_types")
 }
 
@@ -84,6 +109,8 @@ model Holder {
   passportNumber String? @map("passport_number")
   passportAgency String? @map("passport_agency")
   inn            String?
+  createdById    Int?    @map("created_by_id")
+  createdBy      User?   @relation(fields: [createdById], references: [id], onDelete: SetNull)
 
   typeId     Int             @map("holder_type")
   type       HolderType      @relation(fields: [typeId], references: [id])
@@ -91,15 +118,39 @@ model Holder {
   status     HolderStatus?   @relation(fields: [statusId], references: [id])
   districtId Int?            @map("district_id")
   district   HolderDistrict? @relation(fields: [districtId], references: [id])
+  categoryId Int?            @map("category_id")
+  category   HolderCategory? @relation(fields: [categoryId], references: [id])
 
-  securities       Security[]
-  transactionsFrom Transaction[]         @relation("holder_from")
-  transactionsTo   Transaction[]         @relation("holder_to")
-  pledgesGiven     SecurityPledge[]      @relation("pledger")
-  pledgesReceived  SecurityPledge[]      @relation("pledgee")
-  dividendTx       DividendTransaction[]
+  // Новые поля для номинальных держателей и управляющих
+  holderRole        HolderRole @default(OWNER) @map("holder_role")
+  isNominalHolder   Boolean    @default(false) @map("is_nominal_holder")
+  isManager         Boolean    @default(false) @map("is_manager")
+  depositoryId      Int?       @map("depository_id")
+  depository        Holder?    @relation("DepositoryHolders", fields: [depositoryId], references: [id])
+  depositoryHolders Holder[]   @relation("DepositoryHolders")
 
+  securities            Security[]
+  transactionsFrom      Transaction[]         @relation("holder_from")
+  transactionsTo        Transaction[]         @relation("holder_to")
+  pledgesGiven          SecurityPledge[]      @relation("pledger")
+  pledgesReceived       SecurityPledge[]      @relation("pledgee")
+  dividendTx            DividendTransaction[]
+  certificates          Certificate[]
+  documents             Document[]
+  depositOrders         DepositOrder[]        @relation("depositor")
+  depositOrderItemsFrom DepositOrderItem[]    @relation("deposit_from")
+  depositOrderItemsTo   DepositOrderItem[]    @relation("deposit_to")
+  registryExtractIssues RegistryExtractIssue[]
+
+  @@unique([inn])
   @@map("holders")
+}
+
+enum HolderRole {
+  OWNER
+  NOMINAL
+  MANAGER
+  PLEDGEE
 }
 
 model HolderType {
@@ -112,9 +163,11 @@ model HolderType {
 
 model HolderStatus {
   id      Int      @id @default(autoincrement())
+  code    String? // код состояния (R1501)
   name    String
   holders Holder[]
 
+  @@unique([code])
   @@map("holder_statuses")
 }
 
@@ -124,6 +177,15 @@ model HolderDistrict {
   holders Holder[]
 
   @@map("holder_districts")
+}
+
+model HolderCategory {
+  id      Int      @id @default(autoincrement())
+  code    String   @unique // код категории (R1101)
+  name    String // наименование (R1102)
+  holders Holder[]
+
+  @@map("holder_categories")
 }
 
 // === Ценные бумаги ===
@@ -142,6 +204,7 @@ model Security {
   block        SecurityBlock?
   pledgesOut   SecurityPledge[] @relation("security_pledger")
   transactions Transaction[]
+  certificates Certificate[]
 
   @@unique([holderId, emitentId, emissionId])
   @@map("securities")
@@ -179,21 +242,25 @@ model Transaction {
   amount       Decimal?
   contractDate DateTime @map("contract_date")
   createdAt    DateTime @default(now()) @map("created_at")
+  createdById  Int?     @map("created_by_id")
+  createdBy    User?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
 
-  operationId  Int                  @map("operation_id")
-  operation    TransactionOperation @relation(fields: [operationId], references: [id])
-  emitentId    Int                  @map("emitent_id")
-  emitent      Emitent              @relation(fields: [emitentId], references: [id])
-  emissionId   Int                  @map("emission_id")
-  emission     Emission             @relation(fields: [emissionId], references: [id])
-  holderFromId Int?                 @map("holder_from_id")
-  holderFrom   Holder?              @relation("holder_from", fields: [holderFromId], references: [id])
-  holderToId   Int?                 @map("holder_to_id")
-  holderTo     Holder?              @relation("holder_to", fields: [holderToId], references: [id])
-  securityId   Int?                 @map("security_id")
-  security     Security?            @relation(fields: [securityId], references: [id])
-  documentId   Int?                 @map("document_id")
-  document     Document?            @relation(fields: [documentId], references: [id])
+  operationId               Int                        @map("operation_id")
+  operation                 TransactionOperation       @relation(fields: [operationId], references: [id])
+  emitentId                 Int                        @map("emitent_id")
+  emitent                   Emitent                    @relation(fields: [emitentId], references: [id])
+  emissionId                Int                        @map("emission_id")
+  emission                  Emission                   @relation(fields: [emissionId], references: [id])
+  holderFromId              Int?                       @map("holder_from_id")
+  holderFrom                Holder?                    @relation("holder_from", fields: [holderFromId], references: [id])
+  holderToId                Int?                       @map("holder_to_id")
+  holderTo                  Holder?                    @relation("holder_to", fields: [holderToId], references: [id])
+  securityId                Int?                       @map("security_id")
+  security                  Security?                  @relation(fields: [securityId], references: [id])
+  documentId                Int?                       @unique @map("document_id")
+  document                  Document?                  @relation(fields: [documentId], references: [id])
+  emitentAccountTransaction EmitentAccountTransaction?
+  depositOrderItem          DepositOrderItem?
 
   @@map("transactions")
 }
@@ -208,27 +275,18 @@ model TransactionOperation {
   @@map("transaction_operations")
 }
 
-// === Документы ===
-model Document {
-  id           Int           @id @default(autoincrement())
-  title        String
-  number       String?
-  date         DateTime?
-  transactions Transaction[]
-
-  @@map("documents")
-}
-
 // === Журнал изменений ===
 model Journal {
-  id         Int      @id @default(autoincrement())
-  title      String
-  changeType String   @map("change_type")
-  oldValue   Json?    @map("old_value")
-  newValue   Json?    @map("new_value")
-  emitentId  Int      @map("emitent_id")
-  emitent    Emitent  @relation(fields: [emitentId], references: [id])
-  createdAt  DateTime @default(now()) @map("created_at")
+  id          Int      @id @default(autoincrement())
+  title       String
+  changeType  String   @map("change_type")
+  oldValue    Json?    @map("old_value")
+  newValue    Json?    @map("new_value")
+  emitentId   Int      @map("emitent_id")
+  emitent     Emitent  @relation(fields: [emitentId], references: [id])
+  createdById Int?     @map("created_by_id")
+  createdBy   User?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now()) @map("created_at")
 
   @@map("journals")
 }
@@ -243,8 +301,11 @@ model Dividend {
   amountShareCredited Decimal  @map("amount_share_credited")
   amountShareDebited  Decimal  @map("amount_share_debited")
   amountPay           Decimal  @map("amount_pay")
+  withTax             Boolean  @map("with_tax")
   monthYear           String   @map("month_year")
   dateCloseReestr     DateTime @map("date_close_reestr")
+  createdById         Int?     @map("created_by_id")
+  createdBy           User?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
 
   emitentId Int     @map("emitent_id")
   emitent   Emitent @relation(fields: [emitentId], references: [id])
@@ -268,4 +329,195 @@ model DividendTransaction {
   holder     Holder   @relation(fields: [holderId], references: [id])
 
   @@map("dividend_transactions")
+}
+
+// === Счета эмитента ===
+model EmitentAccount {
+  id          Int                @id @default(autoincrement())
+  accountType EmitentAccountType @map("account_type")
+  quantity    Int
+  createdAt   DateTime           @default(now()) @map("created_at")
+  updatedAt   DateTime           @updatedAt @map("updated_at")
+
+  emitentId  Int      @map("emitent_id")
+  emitent    Emitent  @relation(fields: [emitentId], references: [id], onDelete: Cascade)
+  emissionId Int      @map("emission_id")
+  emission   Emission @relation(fields: [emissionId], references: [id], onDelete: Cascade)
+
+  transactions EmitentAccountTransaction[]
+
+  @@unique([emitentId, emissionId, accountType])
+  @@map("emitent_accounts")
+}
+
+enum EmitentAccountType {
+  EMISSION // Эмиссионный счет (для неразмещенных ЦБ)
+  BALANCE // Балансовый счет (для выкупленных эмитентом ЦБ)
+}
+
+model EmitentAccountTransaction {
+  id            Int          @id @default(autoincrement())
+  quantity      Int
+  operationType String       @map("operation_type") // DEBIT, CREDIT
+  description   String?
+  transactionId Int?         @unique @map("transaction_id")
+  transaction   Transaction? @relation(fields: [transactionId], references: [id])
+  createdAt     DateTime     @default(now()) @map("created_at")
+
+  accountId Int            @map("account_id")
+  account   EmitentAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@map("emitent_account_transactions")
+}
+
+// === Журнал документов ===
+model Document {
+  id             Int            @id @default(autoincrement())
+  emitentId      Int            @map("emitent_id")
+  emitent        Emitent        @relation(fields: [emitentId], references: [id], onDelete: Cascade)
+  incomingNumber String         @map("incoming_number")
+  documentName   String         @map("document_name")
+  receivedDate   DateTime       @map("received_date")
+  fromHolderId   Int?           @map("from_holder_id")
+  fromHolder     Holder?        @relation(fields: [fromHolderId], references: [id])
+  content        String?
+  status         DocumentStatus @default(PENDING)
+  processedDate  DateTime?      @map("processed_date")
+  outgoingNumber String?        @map("outgoing_number")
+  processedBy    String?        @map("processed_by")
+  createdById    Int?           @map("created_by_id")
+  createdBy      User?          @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt      DateTime       @default(now()) @map("created_at")
+
+  transaction    Transaction?
+
+  @@unique([emitentId, incomingNumber])
+  @@map("documents")
+}
+
+enum DocumentStatus {
+  PENDING
+  PROCESSED
+  REJECTED
+}
+
+// === Выписки из реестра (учёт каждой выдачи) ===
+model RegistryExtractIssue {
+  id            Int      @id @default(autoincrement())
+  emitentId     Int      @map("emitent_id")
+  emitent       Emitent  @relation(fields: [emitentId], references: [id], onDelete: Cascade)
+  holderId      Int      @map("holder_id")
+  holder        Holder   @relation(fields: [holderId], references: [id], onDelete: Cascade)
+  issuedAt      DateTime @default(now()) @map("issued_at")
+  requestedById Int?     @map("requested_by_id")
+  requestedBy   User?    @relation(fields: [requestedById], references: [id], onDelete: SetNull)
+  periodStart   DateTime? @map("period_start")
+  periodEnd     DateTime? @map("period_end")
+  snapshot      Json?    // данные выписки на момент выдачи (для аудита)
+
+  @@map("registry_extract_issues")
+}
+
+// === Сертификаты ===
+model Certificate {
+  id                Int               @id @default(autoincrement())
+  certificateNumber String            @unique @map("certificate_number")
+  securityId        Int               @map("security_id")
+  security          Security          @relation(fields: [securityId], references: [id], onDelete: Cascade)
+  holderId          Int               @map("holder_id")
+  holder            Holder            @relation(fields: [holderId], references: [id])
+  quantity          Int
+  issueDate         DateTime          @map("issue_date")
+  cancelDate        DateTime?         @map("cancel_date")
+  lostDate          DateTime?         @map("lost_date")
+  status            CertificateStatus @default(VALID)
+  issueReason       String?           @map("issue_reason")
+  cancelReason      String?           @map("cancel_reason")
+  receivedBy        String?           @map("received_by") // подпись в получении
+  createdById       Int?              @map("created_by_id")
+  createdBy         User?             @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@map("certificates")
+}
+
+enum CertificateStatus {
+  VALID // Действителен
+  LOST // Утрачен
+  CANCELLED // Погашен
+  REPLACED // Выдан новый взамен утраченного
+}
+
+// === Уведомления ===
+model Notification {
+  id          Int              @id @default(autoincrement())
+  type        NotificationType
+  message     String
+  sentDate    DateTime         @default(now()) @map("sent_date")
+  isRead      Boolean          @default(false) @map("is_read")
+  readDate    DateTime?        @map("read_date")
+  metadata    Json? // дополнительные данные
+  createdById Int?             @map("created_by_id")
+  createdBy   User?             @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  emitentId Int     @map("emitent_id")
+  emitent   Emitent @relation(fields: [emitentId], references: [id], onDelete: Cascade)
+
+  @@map("notifications")
+}
+
+enum NotificationType {
+  REGISTRY_CHANGE // Изменение в реестре
+  LARGE_HOLDER // Появление держателя >5%
+  MONTHLY_REPORT // Ежемесячный отчет
+  ANNUAL_LIST // Годовой список
+  OPERATION_COMPLETED // Операция выполнена
+  UNIDENTIFIED_SECURITIES // Неустановленные лица
+  OTHER
+}
+
+// === Сводный приказ на депонирование ===
+model DepositOrder {
+  id            Int                @id @default(autoincrement())
+  orderNumber   String             @unique @map("order_number")
+  depositoryId  Int                @map("depository_id") // ID номинального держателя (депозитария)
+  depository    Holder             @relation("depositor", fields: [depositoryId], references: [id])
+  orderDate     DateTime           @map("order_date")
+  status        DepositOrderStatus @default(PENDING)
+  processedDate DateTime?          @map("processed_date")
+  processedBy   String?            @map("processed_by")
+  notes         String?
+  createdById   Int?               @map("created_by_id")
+  createdBy     User?              @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  items DepositOrderItem[]
+
+  @@map("deposit_orders")
+}
+
+enum DepositOrderStatus {
+  PENDING
+  PROCESSED
+  REJECTED
+}
+
+model DepositOrderItem {
+  id            Int          @id @default(autoincrement())
+  emitentId     Int          @map("emitent_id")
+  emitent       Emitent      @relation(fields: [emitentId], references: [id])
+  emissionId    Int          @map("emission_id")
+  emission      Emission     @relation(fields: [emissionId], references: [id])
+  holderFromId  Int?         @map("holder_from_id")
+  holderFrom    Holder?      @relation("deposit_from", fields: [holderFromId], references: [id])
+  holderToId    Int?         @map("holder_to_id")
+  holderTo      Holder?      @relation("deposit_to", fields: [holderToId], references: [id])
+  quantity      Int
+  result        String? // "+" или "-"
+  note          String? // причина неисполнения
+  transactionId Int?         @unique @map("transaction_id")
+  transaction   Transaction? @relation(fields: [transactionId], references: [id])
+
+  depositOrderId Int          @map("deposit_order_id")
+  depositOrder   DepositOrder @relation(fields: [depositOrderId], references: [id], onDelete: Cascade)
+
+  @@map("deposit_order_items")
 }

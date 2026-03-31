@@ -1,152 +1,98 @@
 import { PrismaClient } from '@prisma/client';
+import { config as dotenvConfig } from 'dotenv';
+import { resolve } from 'path';
 
+// Загрузить .env файл из корня проекта
+const envPath = resolve(process.cwd(), '.env');
+const result = dotenvConfig({ path: envPath });
+
+// Загрузить DATABASE_URL
+const dbUrl = process.env.DATABASE_URL;
+
+if (!dbUrl) {
+  console.error('❌ DATABASE_URL не найден в переменных окружения!');
+  process.exit(1);
+}
+
+// Создать PrismaClient
 const prisma = new PrismaClient();
 
 async function main() {
-  console.log('🌱 Начало заполнения справочников...');
+  console.log('🌱 Начало заполнения пользователей...');
 
-  // Типы эмиссий
-  await prisma.emissionType.upsert({
-    where: { id: 1 },
-    update: { name: 'Простые' },
-    create: { id: 1, name: 'Простые' },
-  });
-  await prisma.emissionType.upsert({
-    where: { id: 2 },
-    update: { name: 'Привилегированные' },
-    create: { id: 2, name: 'Привилегированные' },
-  });
-  const emissionTypesCount = await prisma.emissionType.count();
-  console.log(`✅ Создано типов эмиссий: ${emissionTypesCount}`);
-
-  // Типы держателей
-  await prisma.holderType.upsert({
-    where: { id: 1 },
-    update: { name: 'Физическое лицо' },
-    create: { id: 1, name: 'Физическое лицо' },
-  });
-  await prisma.holderType.upsert({
-    where: { id: 2 },
-    update: { name: 'Юридическое лицо' },
-    create: { id: 2, name: 'Юридическое лицо' },
-  });
-  const holderTypesCount = await prisma.holderType.count();
-  console.log(`✅ Создано типов держателей: ${holderTypesCount}`);
-
-  // Статусы держателей
-  await prisma.holderStatus.upsert({
-    where: { id: 1 },
-    update: { name: 'Активный' },
-    create: { id: 1, name: 'Активный' },
-  });
-  await prisma.holderStatus.upsert({
-    where: { id: 2 },
-    update: { name: 'Неактивный' },
-    create: { id: 2, name: 'Неактивный' },
-  });
-  const holderStatusesCount = await prisma.holderStatus.count();
-  console.log(`✅ Создано статусов держателей: ${holderStatusesCount}`);
-
-  // Регионы
-  await prisma.holderDistrict.upsert({
-    where: { id: 1 },
-    update: { name: 'Кыргызстан' },
-    create: { id: 1, name: 'Кыргызстан' },
-  });
-  await prisma.holderDistrict.upsert({
-    where: { id: 2 },
-    update: { name: 'Россия' },
-    create: { id: 2, name: 'Россия' },
-  });
-  await prisma.holderDistrict.upsert({
-    where: { id: 3 },
-    update: { name: 'Казахстан' },
-    create: { id: 3, name: 'Казахстан' },
-  });
-  const districtsCount = await prisma.holderDistrict.count();
-  console.log(`✅ Создано регионов: ${districtsCount}`);
-
-  // Типы операций транзакций
-  const operations = [
-    { code: 'SALE', name: 'Купля-продажа', group: 'transfer' },
-    { code: 'DONATION', name: 'Дарение', group: 'transfer' },
-    { code: 'INHERITANCE', name: 'Наследство', group: 'transfer' },
-    { code: 'TRANSFER', name: 'Передача', group: 'transfer' },
-    { code: 'EXCHANGE', name: 'Мена', group: 'transfer' },
-    { code: 'NOMINEE_TRANSFER', name: 'Передача в номинальное держание', group: 'transfer' },
-    { code: 'GRATUITOUS_TRANSFER', name: 'Безвозмездная передача', group: 'transfer' },
-    { code: 'TRUST_MANAGEMENT', name: 'Доверительное управление', group: 'transfer' },
-    { code: 'TRUST_MANAGEMENT_RETURN', name: 'Возврат из доверительного управления', group: 'transfer' },
-    { code: 'LOCKING', name: 'Блокирование', group: 'blocking' },
-    { code: 'UNBLOCKING', name: 'Снятие блокировки', group: 'blocking' },
-    { code: 'ARREST', name: 'Арест', group: 'blocking' },
-    { code: 'ARREST_REMOVAL', name: 'Снятие ареста', group: 'blocking' },
-    { code: 'PLEDGE', name: 'Залог', group: 'pledge' },
-    { code: 'UNPLEDGE', name: 'Снятие залога', group: 'pledge' },
-    { code: 'PRIMARY_INPUT', name: 'Первичный ввод', group: 'emission' },
-    { code: 'EMISSION', name: 'Эмиссия', group: 'emission' },
-    { code: 'EMISSION_PLACEMENT', name: 'Размещение эмиссии', group: 'emission' },
-  ];
-
-  // Создать операции с фиксированными ID
-  let operationId = 1;
-  for (const op of operations) {
-    // Проверить, существует ли операция с таким кодом
-    const existing = await prisma.transactionOperation.findUnique({
-      where: { code: op.code },
-    });
-    
-    if (existing) {
-      // Обновить существующую
-      await prisma.transactionOperation.update({
-        where: { code: op.code },
-        data: { name: op.name, group: op.group },
-      });
-    } else {
-      // Создать новую с следующим доступным ID
-      // Найти максимальный ID среди всех операций
-      const maxId = await prisma.transactionOperation.findFirst({
-        orderBy: { id: 'desc' },
-        select: { id: true },
-      });
-      const nextId = maxId ? maxId.id + 1 : operationId;
-      
-      await prisma.transactionOperation.create({
-        data: {
-          id: nextId,
-          code: op.code,
-          name: op.name,
-          group: op.group,
-        },
-      });
-    }
-    operationId++;
-  }
-  const operationsCount = await prisma.transactionOperation.count();
-  console.log(`✅ Создано типов операций: ${operationsCount}`);
-
-  // Тестовый пользователь
+  // Тестовые пользователи
   const bcrypt = await import('bcryptjs');
-  const hashedPassword = await bcrypt.default.hash('admin123', 10);
   
-  await prisma.user.upsert({
-    where: { login: 'admin' },
-    update: {},
-    create: {
+  const testUsers = [
+    {
       login: 'admin',
-      password: hashedPassword,
+      password: 'admin123',
       firstName: 'Admin',
       lastName: 'User',
     },
-  });
-  console.log('✅ Создан тестовый пользователь: admin / admin123');
+    {
+      login: 'manager',
+      password: 'manager123',
+      firstName: 'Manager',
+      lastName: 'Test',
+    },
+    {
+      login: 'operator',
+      password: 'operator123',
+      firstName: 'Operator',
+      lastName: 'Test',
+    },
+    {
+      login: 'viewer',
+      password: 'viewer123',
+      firstName: 'Viewer',
+      lastName: 'Test',
+    },
+    {
+      login: 'test',
+      password: 'test123',
+      firstName: 'Test',
+      lastName: 'User',
+    },
+    {
+      login: 'user1',
+      password: 'user123',
+      firstName: 'Иван',
+      lastName: 'Иванов',
+    },
+    {
+      login: 'user2',
+      password: 'user123',
+      firstName: 'Мария',
+      lastName: 'Петрова',
+    },
+  ];
 
-  console.log('🎉 Заполнение справочников завершено!');
+  for (const userData of testUsers) {
+    const hashedPassword = await bcrypt.default.hash(userData.password, 10);
+    
+    await prisma.user.upsert({
+      where: { login: userData.login },
+      update: {},
+      create: {
+        login: userData.login,
+        password: hashedPassword,
+        firstName: userData.firstName,
+        lastName: userData.lastName,
+      },
+    });
+    console.log(`✅ Создан тестовый пользователь: ${userData.login} / ${userData.password}`);
+  }
+  
+  const usersCount = await prisma.user.count();
+  console.log(`✅ Всего создано пользователей: ${usersCount}`);
+
+  console.log('🎉 Заполнение пользователей завершено!');
 }
 
 main()
   .catch((e) => {
-    console.error('❌ Ошибка при заполнении справочников:', e);
+    console.error('❌ Ошибка при заполнении пользователей:', e);
     process.exit(1);
   })
   .finally(async () => {

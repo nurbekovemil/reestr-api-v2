@@ -3,17 +3,17 @@ import { z } from 'zod';
 export const createEmitentSchema = z.object({
   body: z.object({
     fullName: z.string().min(1, 'Полное наименование обязательно'),
-    shortName: z.string().optional(),
-    directorCompany: z.string().optional(),
-    legalAddress: z.string().optional(),
-    postalAddress: z.string().optional(),
-    phoneNumber: z.string().optional(),
-    email: z.string().email().optional().or(z.literal('')),
-    bankName: z.string().optional(),
-    bankAccount: z.string().optional(),
-    idNumber: z.string().optional(),
-    capital: z.number().optional(),
-    contractDate: z.string().datetime().optional(),
+    shortName: z.string().nullish(),
+    directorCompany: z.string().nullish(),
+    legalAddress: z.string().nullish(),
+    postalAddress: z.string().nullish(),
+    phoneNumber: z.string().nullish(),
+    email: z.union([z.string().email(), z.literal('')]).nullish(),
+    bankName: z.string().nullish(),
+    bankAccount: z.string().nullish(),
+    idNumber: z.string().nullish(),
+    capital: z.number().nullish(),
+    contractDate: z.string().datetime().nullish(),
   }),
 });
 
@@ -26,5 +26,25 @@ export const getEmitentSchema = z.object({
   params: z.object({ id: z.string().transform(Number) }),
 });
 
+export const getEmitentHoldersSchema = z.object({
+  params: z.object({ id: z.string().transform(Number) }),
+});
+
+export const getEmitentAnalyticsSchema = z.object({
+  params: z.object({ id: z.string().transform(Number) }),
+  query: z.object({
+    startDate: z.string().datetime({ offset: true }).optional(),
+    endDate: z.string().datetime({ offset: true }).optional(),
+  }),
+});
+
+export const getGlobalAnalyticsSchema = z.object({
+  query: z.object({
+    startDate: z.string().datetime({ offset: true }).optional(),
+    endDate: z.string().datetime({ offset: true }).optional(),
+  }),
+});
+
 export type CreateEmitentInput = z.infer<typeof createEmitentSchema>['body'];
 export type UpdateEmitentInput = z.infer<typeof updateEmitentSchema>['body'];
+export type GetEmitentAnalyticsInput = z.infer<typeof getEmitentAnalyticsSchema>;

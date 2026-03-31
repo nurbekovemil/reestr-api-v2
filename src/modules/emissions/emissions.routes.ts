@@ -30,13 +30,15 @@ router.use(authMiddleware);
  *         description: Фильтр по эмитенту
  *     responses:
  *       200:
- *         description: Список эмиссий
+ *         description: Список всех эмиссий
  */
 router.get(
   '/',
   validate(getEmissionsByEmitentSchema),
   asyncHandler(async (req, res) => {
-    const emitentId = req.query.emitentId as number | undefined;
+    const emitentId = req.query.emitentId 
+      ? parseInt(req.query.emitentId as string, 10) 
+      : undefined;
     const emissions = await emissionsService.findAll(emitentId);
     res.json(emissions);
   })
@@ -86,7 +88,8 @@ router.get(
   '/:id',
   validate(getEmissionSchema),
   asyncHandler(async (req, res) => {
-    const emission = await emissionsService.findById(req.params.id as number);
+    const id = parseInt(req.params.id, 10);
+    const emission = await emissionsService.findById(id);
     res.json(emission);
   })
 );
@@ -134,8 +137,8 @@ router.get(
 router.post(
   '/',
   validate(createEmissionSchema),
-  asyncHandler(async (req, res) => {
-    const emission = await emissionsService.create(req.body);
+  asyncHandler(async (req: import('../../middleware/auth').AuthRequest, res) => {
+    const emission = await emissionsService.create(req.body, req.user?.id);
     res.status(201).json(emission);
   })
 );
@@ -180,42 +183,9 @@ router.put(
   '/:id',
   validate(updateEmissionSchema),
   asyncHandler(async (req, res) => {
-    const emission = await emissionsService.update(
-      req.params.id as number,
-      req.body
-    );
+    const id = parseInt(req.params.id, 10);
+    const emission = await emissionsService.update(id, req.body, (req as import('../../middleware/auth').AuthRequest).user?.id);
     res.json(emission);
-  })
-);
-
-/**
- * @swagger
- * /api/emissions/{id}:
- *   delete:
- *     summary: Удалить эмиссию
- *     tags: [Emissions]
- *     security:
- *       - bearerAuth: []
- *     parameters:
- *       - in: path
- *         name: id
- *         required: true
- *         schema:
- *           type: integer
- *     responses:
- *       204:
- *         description: Эмиссия удалена
- *       400:
- *         description: Невозможно удалить (есть связанные данные)
- *       404:
- *         description: Эмиссия не найдена
- */
-router.delete(
-  '/:id',
-  validate(getEmissionSchema),
-  asyncHandler(async (req, res) => {
-    await emissionsService.delete(req.params.id as number);
-    res.status(204).send();
   })
 );
 

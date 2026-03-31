@@ -2,7 +2,6 @@ import { Prisma } from '@prisma/client';
 import { TransactionStrategy } from './strategy.interface';
 import { CreateTransactionInput } from '../transactions.schema';
 import { BadRequestError } from '../../../utils/errors';
-import { emissionsService } from '../../emissions/emissions.service';
 
 export const emissionStrategy: TransactionStrategy = {
   supportedOperations: ['PRIMARY_INPUT', 'EMISSION', 'EMISSION_PLACEMENT'],
@@ -14,22 +13,91 @@ export const emissionStrategy: TransactionStrategy = {
   },
 
   async execute(data: CreateTransactionInput, tx: Prisma.TransactionClient) {
-    // Проверить остаток эмиссии
-    const emission = await tx.emission.findUnique({
-      where: { id: data.emissionId },
+    // Получить или создать эмиссионный счет эмитента
+    const txAny = tx as any;
+    let emitentAccount = await txAny.emitentAccount?.findUnique({
+      where: {
+        emitentId_emissionId_accountType: {
+          emitentId: data.emitentId,
+          emissionId: data.emissionId,
+          accountType: 'EMISSION',
+        },
+      },
     });
 
-    if (!emission) {
-      throw new BadRequestError('Эмиссия не найдена');
+    // Если счет не существует, создать его (для обратной совместимости)
+    if (!emitentAccount) {
+      const emission = await tx.emission.findUnique({
+        where: { id: data.emissionId },
+      });
+
+      if (!emission) {
+        throw new BadRequestError('Эмиссия не найдена');
+      }
+
+      if (txAny.emitentAccount) {
+        emitentAccount = await txAny.emitentAccount.create({
+          data: {
+            emitentId: data.emitentId,
+            emissionId: data.emissionId,
+            accountType: 'EMISSION',
+            quantity: emission.count, // Использовать остаток из Emission.count
+          },
+        });
+
+        // Проверить достаточность на эмиссионном счете
+        if (emitentAccount.quantity < data.quantity) {
+          throw new BadRequestError(
+            `Недостаточно эмиссий на эмиссионном счете. Доступно: ${emitentAccount.quantity}, требуется: ${data.quantity}`
+          );
+        }
+
+        // Списать с эмиссионного счета
+        emitentAccount = await txAny.emitentAccount.update({
+          where: { id: emitentAccount.id },
+          data: { quantity: { decrement: data.quantity } },
+        });
+
+        // Записать операцию в историю счета
+        if (txAny.emitentAccountTransaction) {
+          await txAny.emitentAccountTransaction.create({
+            data: {
+              accountId: emitentAccount.id,
+              quantity: data.quantity,
+              operationType: 'DEBIT', // Списание с эмиссионного счета
+              description: `Размещение ${data.quantity} ценных бумаг`,
+            },
+          });
+        }
+      }
+    } else {
+      // Проверить достаточность на эмиссионном счете
+      if (emitentAccount.quantity < data.quantity) {
+        throw new BadRequestError(
+          `Недостаточно эмиссий на эмиссионном счете. Доступно: ${emitentAccount.quantity}, требуется: ${data.quantity}`
+        );
+      }
+
+      // Списать с эмиссионного счета
+      emitentAccount = await txAny.emitentAccount.update({
+        where: { id: emitentAccount.id },
+        data: { quantity: { decrement: data.quantity } },
+      });
+
+      // Записать операцию в историю счета
+      if (txAny.emitentAccountTransaction) {
+        await txAny.emitentAccountTransaction.create({
+          data: {
+            accountId: emitentAccount.id,
+            quantity: data.quantity,
+            operationType: 'DEBIT', // Списание с эмиссионного счета
+            description: `Размещение ${data.quantity} ценных бумаг`,
+          },
+        });
+      }
     }
 
-    if (emission.count < data.quantity) {
-      throw new BadRequestError(
-        `Недостаточно эмиссий. Доступно: ${emission.count}, требуется: ${data.quantity}`
-      );
-    }
-
-    // Списать из остатка эмиссии
+    // Также обновить Emission.count для обратной совместимости
     await tx.emission.update({
       where: { id: data.emissionId },
       data: { count: { decrement: data.quantity } },

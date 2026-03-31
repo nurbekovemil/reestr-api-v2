@@ -1,13 +1,19 @@
 import { prisma } from '../../config/database';
 import { CreateEmissionInput, UpdateEmissionInput } from './emissions.schema';
 import { NotFoundError, BadRequestError } from '../../utils/errors';
+import { journalService } from '../journal/journal.service';
+
+// Выбираем только id и name из emission_types — совместимость с БД без колонки code
+const typeSelect = { id: true, name: true } as const;
 
 export const emissionsService = {
   async findAll(emitentId?: number) {
+    const where = emitentId ? { emitentId } : undefined;
+
     return prisma.emission.findMany({
-      where: emitentId ? { emitentId } : undefined,
+      where,
       include: {
-        type: true,
+        type: { select: typeSelect },
         emitent: {
           select: {
             id: true,
@@ -24,7 +30,7 @@ export const emissionsService = {
     const emission = await prisma.emission.findUnique({
       where: { id },
       include: {
-        type: true,
+        type: { select: typeSelect },
         emitent: true,
       },
     });
@@ -36,34 +42,57 @@ export const emissionsService = {
     return emission;
   },
 
-  async create(data: CreateEmissionInput) {
-    // Проверить существование эмитента и типа
+  async create(data: CreateEmissionInput, createdById?: number) {
+    // Проверить существование эмитента
     await prisma.emitent.findUniqueOrThrow({
       where: { id: data.emitentId },
+      select: { id: true },
     });
 
+    // Проверить существование типа (select только id — не читаем code)
     await prisma.emissionType.findUniqueOrThrow({
       where: { id: data.typeId },
+      select: { id: true },
     });
 
-    return prisma.emission.create({
-      data: {
-        regNumber: data.regNumber,
-        releaseDate: data.releaseDate ? new Date(data.releaseDate) : null,
-        nominal: data.nominal,
-        startCount: data.startCount,
-        count: data.startCount, // Остаток равен начальному количеству
-        typeId: data.typeId,
-        emitentId: data.emitentId,
-      },
-      include: {
-        type: true,
-        emitent: true,
-      },
+    return prisma.$transaction(async (tx) => {
+      const emission = await tx.emission.create({
+        data: {
+          regNumber: data.regNumber,
+          releaseDate: data.releaseDate ? new Date(data.releaseDate) : null,
+          nominal: data.nominal,
+          startCount: data.startCount,
+          count: data.startCount,
+          typeId: data.typeId,
+          emitentId: data.emitentId,
+          createdById: createdById ?? null,
+        },
+        include: {
+          type: { select: typeSelect },
+          emitent: true,
+        },
+      });
+
+      // Создать эмиссионный счет эмитента
+      const txAny = tx as any;
+      if (txAny.emitentAccount) {
+        await txAny.emitentAccount.create({
+          data: {
+            emitentId: emission.emitentId,
+            emissionId: emission.id,
+            accountType: 'EMISSION',
+            quantity: emission.startCount,
+          },
+        });
+      }
+
+      await journalService.logEmissionCreated(emission.emitentId, emission, tx, createdById);
+
+      return emission;
     });
   },
 
-  async update(id: number, data: UpdateEmissionInput) {
+  async update(id: number, data: UpdateEmissionInput, createdById?: number) {
     const emission = await this.findById(id);
 
     const updateData: any = {
@@ -71,7 +100,6 @@ export const emissionsService = {
       releaseDate: data.releaseDate ? new Date(data.releaseDate) : undefined,
     };
 
-    // Если обновляется startCount, нельзя сделать его меньше чем уже распределено
     if (data.startCount !== undefined) {
       const distributed = emission.startCount - emission.count;
       if (data.startCount < distributed) {
@@ -79,41 +107,39 @@ export const emissionsService = {
           `Нельзя установить начальное количество меньше чем уже распределено (${distributed})`
         );
       }
-      // Обновить остаток пропорционально
       updateData.count = data.startCount - distributed;
     }
 
-    return prisma.emission.update({
-      where: { id },
-      data: updateData,
-      include: {
-        type: true,
-        emitent: true,
-      },
-    });
-  },
+    return prisma.$transaction(async (tx) => {
+      const oldEmission = await tx.emission.findUniqueOrThrow({
+        where: { id },
+        include: {
+          type: { select: typeSelect },
+          emitent: true,
+        },
+      });
 
-  async delete(id: number) {
-    const emission = await this.findById(id);
+      const updatedEmission = await tx.emission.update({
+        where: { id },
+        data: updateData,
+        include: {
+          type: { select: typeSelect },
+          emitent: true,
+        },
+      });
 
-    // Проверить наличие ценных бумаг
-    const hasSecurities = await prisma.security.count({
-      where: { emissionId: id },
-    });
+      await journalService.logEmissionUpdated(oldEmission.emitentId, oldEmission, updatedEmission, tx, createdById);
 
-    if (hasSecurities > 0) {
-      throw new BadRequestError('Нельзя удалить эмиссию с ценными бумагами');
-    }
-
-    return prisma.emission.delete({
-      where: { id },
+      return updatedEmission;
     });
   },
 
   async getTypes() {
-    return prisma.emissionType.findMany({
-      orderBy: { name: 'asc' },
-    });
+    // Только id и name — совместимость с БД без колонки code (emission_types)
+    const rows = await prisma.$queryRaw<{ id: number; name: string }[]>`
+      SELECT id, name FROM emission_types ORDER BY name ASC
+    `;
+    return rows.map((r) => ({ id: r.id, name: r.name, code: null as string | null }));
   },
 
   async deductQuantity(emissionId: number, quantity: number) {

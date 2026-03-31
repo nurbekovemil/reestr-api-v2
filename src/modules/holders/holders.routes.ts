@@ -6,10 +6,13 @@ import {
   updateHolderSchema,
   getHolderSchema,
   getHoldersSecuritiesSchema,
+  getHolderBalanceSchema,
+  getHolderDividendsSchema,
 } from './holders.schema';
 import { asyncHandler } from '../../utils/async-handler';
 import { authMiddleware } from '../../middleware/auth';
 import { z } from 'zod';
+import { dividendsService } from '../dividends/dividends.service';
 
 const router = Router();
 
@@ -21,17 +24,41 @@ router.use(authMiddleware);
  * /api/holders:
  *   get:
  *     summary: Получить список держателей
+ *     description: Возвращает список всех держателей, включая обычных владельцев, номинальных держателей и управляющих
  *     tags: [Holders]
  *     security:
  *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: holderRole
+ *         schema:
+ *           type: string
+ *           enum: [OWNER, NOMINAL, MANAGER, PLEDGEE]
+ *         description: Фильтр по роли держателя
+ *       - in: query
+ *         name: isNominalHolder
+ *         schema:
+ *           type: boolean
+ *         description: Фильтр по номинальным держателям
+ *       - in: query
+ *         name: isManager
+ *         schema:
+ *           type: boolean
+ *         description: Фильтр по управляющим
  *     responses:
  *       200:
- *         description: Список держателей
+ *         description: Список всех держателей
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: array
+ *               items:
+ *                 type: object
  */
 router.get(
   '/',
   asyncHandler(async (req, res) => {
-    const holders = await holdersService.findAll();
+    const holders = await holdersService.findAll(req.query as any);
     res.json(holders);
   })
 );
@@ -288,8 +315,8 @@ router.get(
 router.post(
   '/',
   validate(createHolderSchema),
-  asyncHandler(async (req, res) => {
-    const holder = await holdersService.create(req.body);
+  asyncHandler(async (req: import('../../middleware/auth').AuthRequest, res) => {
+    const holder = await holdersService.create(req.body, req.user?.id);
     res.status(201).json(holder);
   })
 );
@@ -349,19 +376,19 @@ router.put(
   '/:id',
   validate(updateHolderSchema),
   asyncHandler(async (req, res) => {
-    const holder = await holdersService.update(
-      req.params.id as number,
-      req.body
-    );
+    const id = parseInt(req.params.id, 10);
+    const holder = await holdersService.update(id, req.body, (req as import('../../middleware/auth').AuthRequest).user?.id);
     res.json(holder);
   })
 );
 
+
 /**
  * @swagger
- * /api/holders/{id}:
- *   delete:
- *     summary: Удалить держателя
+ * /api/holders/{id}/balance:
+ *   get:
+ *     summary: Получить баланс держателя
+ *     description: По каждой позиции (эмитент/эмиссия) — всего, заблокировано, в залоге, доступно. Опционально фильтр по эмитенту.
  *     tags: [Holders]
  *     security:
  *       - bearerAuth: []
@@ -371,20 +398,88 @@ router.put(
  *         required: true
  *         schema:
  *           type: integer
+ *         description: ID держателя
+ *       - in: query
+ *         name: emitentId
+ *         schema:
+ *           type: integer
+ *         description: Фильтр по эмитенту (только позиции этого эмитента)
  *     responses:
- *       204:
- *         description: Держатель удален
- *       400:
- *         description: Невозможно удалить (есть связанные данные)
+ *       200:
+ *         description: Баланс по позициям и сводка
  *       404:
  *         description: Держатель не найден
  */
-router.delete(
-  '/:id',
-  validate(getHolderSchema),
+router.get(
+  '/:id/balance',
+  validate(getHolderBalanceSchema),
   asyncHandler(async (req, res) => {
-    await holdersService.delete(req.params.id as number);
-    res.status(204).send();
+    const id = parseInt(req.params.id, 10);
+    const emitentId = req.query.emitentId
+      ? parseInt(req.query.emitentId as string, 10)
+      : undefined;
+    const balance = await holdersService.getBalance(id, { emitentId });
+    res.json(balance);
+  })
+);
+
+/**
+ * @swagger
+ * /api/holders/{id}/dividends:
+ *   get:
+ *     summary: Получить список дивидендов держателя
+ *     description: Дивиденды, по которым у держателя есть начисление (транзакция). Опционально — фильтр по эмитенту, датам.
+ *     tags: [Holders]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: integer
+ *         description: ID держателя
+ *       - in: query
+ *         name: emitentId
+ *         schema:
+ *           type: integer
+ *         description: Фильтр по эмитенту
+ *       - in: query
+ *         name: startDate
+ *         schema:
+ *           type: string
+ *           format: date-time
+ *       - in: query
+ *         name: endDate
+ *         schema:
+ *           type: string
+ *           format: date-time
+ *     responses:
+ *       200:
+ *         description: Список всех дивидендов (в каждом — транзакция этого держателя)
+ *       404:
+ *         description: Держатель не найден
+ */
+router.get(
+  '/:id/dividends',
+  validate(getHolderDividendsSchema),
+  asyncHandler(async (req, res) => {
+    const id = parseInt(req.params.id, 10);
+    await holdersService.findById(id);
+    const filters = {
+      holderId: id,
+      emitentId: req.query.emitentId
+        ? parseInt(req.query.emitentId as string, 10)
+        : undefined,
+      startDate: req.query.startDate
+        ? new Date(req.query.startDate as string)
+        : undefined,
+      endDate: req.query.endDate
+        ? new Date(req.query.endDate as string)
+        : undefined,
+    };
+    const dividends = await dividendsService.findAll(filters);
+    res.json(dividends);
   })
 );
 
@@ -420,6 +515,7 @@ router.get(
   '/:id/securities',
   validate(getHoldersSecuritiesSchema),
   asyncHandler(async (req, res) => {
+    const id = parseInt(req.params.id, 10);
     const filters =
       req.query.startDate && req.query.endDate
         ? {
@@ -428,10 +524,7 @@ router.get(
           }
         : undefined;
 
-    const securities = await holdersService.getSecurities(
-      req.params.id as number,
-      filters
-    );
+    const securities = await holdersService.getSecurities(id, filters);
     res.json(securities);
   })
 );
@@ -474,44 +567,12 @@ router.put(
     })
   ),
   asyncHandler(async (req, res) => {
-    const type = await holdersService.updateType(
-      req.params.id as number,
-      req.body.name
-    );
+    const id = parseInt(req.params.id, 10);
+    const type = await holdersService.updateType(id, req.body.name);
     res.json(type);
   })
 );
 
-/**
- * @swagger
- * /api/holders/types/{id}:
- *   delete:
- *     summary: Удалить тип держателя
- *     tags: [Holders]
- *     security:
- *       - bearerAuth: []
- *     parameters:
- *       - in: path
- *         name: id
- *         required: true
- *         schema:
- *           type: integer
- *     responses:
- *       204:
- *         description: Тип удален
- */
-router.delete(
-  '/types/:id',
-  validate(
-    z.object({
-      params: z.object({ id: z.string().transform(Number) }),
-    })
-  ),
-  asyncHandler(async (req, res) => {
-    await holdersService.deleteType(req.params.id as number);
-    res.status(204).send();
-  })
-);
 
 /**
  * @swagger
@@ -551,44 +612,12 @@ router.put(
     })
   ),
   asyncHandler(async (req, res) => {
-    const status = await holdersService.updateStatus(
-      req.params.id as number,
-      req.body.name
-    );
+    const id = parseInt(req.params.id, 10);
+    const status = await holdersService.updateStatus(id, req.body.name);
     res.json(status);
   })
 );
 
-/**
- * @swagger
- * /api/holders/statuses/{id}:
- *   delete:
- *     summary: Удалить статус держателя
- *     tags: [Holders]
- *     security:
- *       - bearerAuth: []
- *     parameters:
- *       - in: path
- *         name: id
- *         required: true
- *         schema:
- *           type: integer
- *     responses:
- *       204:
- *         description: Статус удален
- */
-router.delete(
-  '/statuses/:id',
-  validate(
-    z.object({
-      params: z.object({ id: z.string().transform(Number) }),
-    })
-  ),
-  asyncHandler(async (req, res) => {
-    await holdersService.deleteStatus(req.params.id as number);
-    res.status(204).send();
-  })
-);
 
 /**
  * @swagger
@@ -628,43 +657,11 @@ router.put(
     })
   ),
   asyncHandler(async (req, res) => {
-    const district = await holdersService.updateDistrict(
-      req.params.id as number,
-      req.body.name
-    );
+    const id = parseInt(req.params.id, 10);
+    const district = await holdersService.updateDistrict(id, req.body.name);
     res.json(district);
   })
 );
 
-/**
- * @swagger
- * /api/holders/districts/{id}:
- *   delete:
- *     summary: Удалить регион
- *     tags: [Holders]
- *     security:
- *       - bearerAuth: []
- *     parameters:
- *       - in: path
- *         name: id
- *         required: true
- *         schema:
- *           type: integer
- *     responses:
- *       204:
- *         description: Регион удален
- */
-router.delete(
-  '/districts/:id',
-  validate(
-    z.object({
-      params: z.object({ id: z.string().transform(Number) }),
-    })
-  ),
-  asyncHandler(async (req, res) => {
-    await holdersService.deleteDistrict(req.params.id as number);
-    res.status(204).send();
-  })
-);
 
 export default router;

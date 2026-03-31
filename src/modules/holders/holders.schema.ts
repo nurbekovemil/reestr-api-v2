@@ -14,6 +14,10 @@ export const createHolderSchema = z.object({
     typeId: z.number().int().positive('Тип держателя обязателен'),
     statusId: z.number().int().positive().optional(),
     districtId: z.number().int().positive().optional(),
+    holderRole: z.enum(['OWNER', 'NOMINAL', 'MANAGER', 'PLEDGEE']).optional(),
+    isNominalHolder: z.boolean().optional(),
+    isManager: z.boolean().optional(),
+    depositoryId: z.number().int().positive().optional(),
   }),
 });
 
@@ -29,6 +33,22 @@ export const getHolderSchema = z.object({
 export const getHoldersSecuritiesSchema = z.object({
   params: z.object({ id: z.string().transform(Number) }),
   query: z.object({
+    startDate: z.string().datetime().optional(),
+    endDate: z.string().datetime().optional(),
+  }).optional(),
+});
+
+export const getHolderBalanceSchema = z.object({
+  params: z.object({ id: z.string().transform(Number).pipe(z.number().int().positive()) }),
+  query: z.object({
+    emitentId: z.string().transform(Number).pipe(z.number().int().positive()).optional(),
+  }).optional(),
+});
+
+export const getHolderDividendsSchema = z.object({
+  params: z.object({ id: z.string().transform(Number).pipe(z.number().int().positive()) }),
+  query: z.object({
+    emitentId: z.string().transform(Number).pipe(z.number().int().positive()).optional(),
     startDate: z.string().datetime().optional(),
     endDate: z.string().datetime().optional(),
   }).optional(),

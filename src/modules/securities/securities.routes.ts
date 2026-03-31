@@ -35,7 +35,7 @@ router.use(authMiddleware);
  *           type: integer
  *     responses:
  *       200:
- *         description: Список ценных бумаг
+ *         description: Список всех ценных бумаг
  */
 router.get(
   '/',
@@ -88,7 +88,8 @@ router.get(
   '/:id',
   validate(getSecuritySchema),
   asyncHandler(async (req, res) => {
-    const security = await securitiesService.findById(req.params.id as unknown as number);
+    const id = parseInt(req.params.id, 10);
+    const security = await securitiesService.findById(id);
     res.json(security);
   })
 );

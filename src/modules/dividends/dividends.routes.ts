@@ -26,6 +26,12 @@ router.use(authMiddleware);
  *         name: emitentId
  *         schema:
  *           type: integer
+ *         description: Фильтр по эмитенту
+ *       - in: query
+ *         name: holderId
+ *         schema:
+ *           type: integer
+ *         description: Фильтр по держателю — только дивиденды, по которым есть начисление этому держателю
  *       - in: query
  *         name: startDate
  *         schema:
@@ -38,7 +44,7 @@ router.use(authMiddleware);
  *           format: date-time
  *     responses:
  *       200:
- *         description: Список дивидендов
+ *         description: Список всех дивидендов
  */
 router.get(
   '/',
@@ -46,9 +52,10 @@ router.get(
   asyncHandler(async (req, res) => {
     const query = req.query as any;
     const filters = {
-      emitentId: query.emitentId,
-      startDate: query.startDate ? new Date(query.startDate) : undefined,
-      endDate: query.endDate ? new Date(query.endDate) : undefined,
+      emitentId: query.emitentId ? parseInt(query.emitentId as string, 10) : undefined,
+      holderId: query.holderId ? parseInt(query.holderId as string, 10) : undefined,
+      startDate: query.startDate ? new Date(query.startDate as string) : undefined,
+      endDate: query.endDate ? new Date(query.endDate as string) : undefined,
     };
     const dividends = await dividendsService.findAll(filters);
     res.json(dividends);
@@ -79,9 +86,8 @@ router.get(
   '/:id',
   validate(getDividendSchema),
   asyncHandler(async (req, res) => {
-    const dividend = await dividendsService.findById(
-      req.params.id as number
-    );
+    const id = parseInt(req.params.id, 10);
+    const dividend = await dividendsService.findById(id);
     res.json(dividend);
   })
 );
@@ -102,7 +108,7 @@ router.get(
  *             type: object
  *             required:
  *               - title
- *               - type
+ *               - withTax
  *               - emitentId
  *               - emissionTypeId
  *               - holderTypeId
@@ -112,8 +118,8 @@ router.get(
  *             properties:
  *               title:
  *                 type: string
- *               type:
- *                 type: integer
+ *               withTax:
+ *                 type: boolean
  *               emitentId:
  *                 type: integer
  *               emissionTypeId:
@@ -140,8 +146,8 @@ router.get(
 router.post(
   '/',
   validate(createDividendSchema),
-  asyncHandler(async (req, res) => {
-    const result = await dividendsService.create(req.body);
+  asyncHandler(async (req: import('../../middleware/auth').AuthRequest, res) => {
+    const result = await dividendsService.create(req.body, req.user?.id);
     res.status(201).json(result);
   })
 );

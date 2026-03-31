@@ -18,6 +18,14 @@ router.use(authMiddleware);
  * /api/transactions/operations:
  *   get:
  *     summary: Получить список типов операций
+ *     description: |
+ *       Возвращает список всех доступных типов операций с ценными бумагами.
+ *       
+ *       Группы операций:
+ *       - **transfer** - Операции передачи (купля-продажа, дарение, наследство, передача в номинальное держание, доверительное управление и т.д.)
+ *       - **blocking** - Операции блокировки (блокирование, арест, снятие блокировки/ареста)
+ *       - **pledge** - Операции залога (залог, снятие залога)
+ *       - **emission** - Операции эмиссии (первичный ввод, эмиссия, размещение эмиссии)
  *     tags: [Transactions]
  *     security:
  *       - bearerAuth: []
@@ -35,10 +43,13 @@ router.use(authMiddleware);
  *                     type: integer
  *                   code:
  *                     type: string
+ *                     description: Код операции (SALE, DONATION, LOCKING, PLEDGE и т.д.)
  *                   name:
  *                     type: string
+ *                     description: Название операции на русском языке
  *                   group:
  *                     type: string
+ *                     description: Группа операции (transfer, blocking, pledge, emission)
  */
 router.get(
   '/operations',
@@ -81,7 +92,7 @@ router.get(
  *           format: date-time
  *     responses:
  *       200:
- *         description: Список транзакций
+ *         description: Список всех транзакций
  */
 router.get(
   '/',
@@ -89,11 +100,11 @@ router.get(
   asyncHandler(async (req, res) => {
     const query = req.query as any;
     const filters = {
-      emitentId: query.emitentId,
-      emissionId: query.emissionId,
-      holderId: query.holderId,
-      startDate: query.startDate ? new Date(query.startDate) : undefined,
-      endDate: query.endDate ? new Date(query.endDate) : undefined,
+      emitentId: query.emitentId ? parseInt(query.emitentId as string, 10) : undefined,
+      emissionId: query.emissionId ? parseInt(query.emissionId as string, 10) : undefined,
+      holderId: query.holderId ? parseInt(query.holderId as string, 10) : undefined,
+      startDate: query.startDate ? new Date(query.startDate as string) : undefined,
+      endDate: query.endDate ? new Date(query.endDate as string) : undefined,
     };
     const transactions = await transactionsService.findAll(filters);
     res.json(transactions);
@@ -124,9 +135,8 @@ router.get(
   '/:id',
   validate(getTransactionSchema),
   asyncHandler(async (req, res) => {
-    const transaction = await transactionsService.findById(
-      req.params.id as number
-    );
+    const id = parseInt(req.params.id, 10);
+    const transaction = await transactionsService.findById(id);
     res.json(transaction);
   })
 );
@@ -154,7 +164,7 @@ router.get(
  *             properties:
  *               operationId:
  *                 type: integer
- *                 description: ID типа операции
+ *                 description: ID типа операции (см. GET /api/transactions/operations)
  *               emitentId:
  *                 type: integer
  *               emissionId:
@@ -163,15 +173,19 @@ router.get(
  *                 type: integer
  *               holderFromId:
  *                 type: integer
- *                 description: ID держателя-отправителя (для операций передачи)
+ *                 description: ID держателя-отправителя (для операций передачи, погашения и т.д.)
  *               holderToId:
  *                 type: integer
- *                 description: ID держателя-получателя (для операций передачи)
+ *                 description: ID держателя-получателя (для операций передачи, депонирования и т.д.)
  *               contractDate:
  *                 type: string
  *                 format: date-time
  *               amount:
  *                 type: number
+ *                 description: Сумма операции (для операций с денежными средствами)
+ *               documentId:
+ *                 type: integer
+ *                 description: ID документа для привязки к транзакции (опционально)
  *     responses:
  *       201:
  *         description: Транзакция создана
@@ -181,8 +195,8 @@ router.get(
 router.post(
   '/',
   validate(createTransactionSchema),
-  asyncHandler(async (req, res) => {
-    const transaction = await transactionsService.create(req.body);
+  asyncHandler(async (req: import('../../middleware/auth').AuthRequest, res) => {
+    const transaction = await transactionsService.create(req.body, req.user?.id);
     res.status(201).json(transaction);
   })
 );

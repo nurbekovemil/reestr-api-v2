@@ -111,9 +111,6 @@ export const transferStrategy: TransactionStrategy = {
         emissionId: data.emissionId,
         quantity: data.quantity,
         purchasedDate: new Date(data.contractDate),
-        typeId: 1, // STOCK - будет из константы
-        statusId: 1, // ACTIVE - будет из константы
-        attitudeId: 1, // SHAREHOLDER - будет из константы
       },
     });
 

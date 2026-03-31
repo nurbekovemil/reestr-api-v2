@@ -5,17 +5,19 @@ import { calculateBalance } from '../../utils/balance';
 
 export const securitiesService = {
   async findAll(query: SecurityQuery = {}) {
+    const where = {
+      ...(query.holderId && { holderId: query.holderId }),
+      ...(query.emitentId && { emitentId: query.emitentId }),
+      ...(query.emissionId && { emissionId: query.emissionId }),
+    };
+    
     return prisma.security.findMany({
-      where: {
-        ...(query.holderId && { holderId: query.holderId }),
-        ...(query.emitentId && { emitentId: query.emitentId }),
-        ...(query.emissionId && { emissionId: query.emissionId }),
-      },
+      where,
       include: {
         holder: {
           include: {
             type: true,
-            status: true,
+            status: { select: { id: true, name: true } },
             district: true,
           },
         },
@@ -28,7 +30,7 @@ export const securitiesService = {
         },
         emission: {
           include: {
-            type: true,
+            type: { select: { id: true, name: true } },
           },
         },
         block: true,
@@ -47,14 +49,14 @@ export const securitiesService = {
         holder: {
           include: {
             type: true,
-            status: true,
+            status: { select: { id: true, name: true } },
             district: true,
           },
         },
         emitent: true,
         emission: {
           include: {
-            type: true,
+            type: { select: { id: true, name: true } },
           },
         },
         block: true,
@@ -128,7 +130,7 @@ export const securitiesService = {
         },
         emission: {
           include: {
-            type: true,
+            type: { select: { id: true, name: true } },
           },
         },
         block: true,

@@ -28,7 +28,13 @@ docker-compose up -d
 # 4. Создать миграции и применить схему БД
 npx prisma migrate dev --name init
 
-# 5. Заполнить справочники (типы, операции, тестовый пользователь)
+# 5. Мигрировать справочники из старой базы DBF
+npm run db:migrate-reference
+
+# 6. Мигрировать данные эмитентов из старой базы DBF
+npm run db:migrate-emitent
+
+# 7. (Опционально) Заполнить тестовые данные
 npm run db:seed
 
 # 6. Запустить в dev режиме
@@ -143,6 +149,20 @@ curl -X POST http://localhost:5000/api/auth/login \
 - `GET /api/reports/quarterly?year=&quarter=` - Квартальный отчет
 - `GET /api/reports/dashboard` - Статистика
 
+## Миграция данных из старой базы
+
+Проект включает скрипты для миграции данных из старой базы DBF в PostgreSQL:
+
+```bash
+# 1. Мигрировать справочники (RK11, RK12, RK14, RK15)
+npm run db:migrate-reference
+
+# 2. Мигрировать данные эмитентов (RK01-RK08 для каждого эмитента)
+npm run db:migrate-emitent
+```
+
+Подробная документация по миграции: [MIGRATION.md](./MIGRATION.md)
+
 ## Основные концепции
 
 ### Баланс акций
@@ -160,6 +180,15 @@ curl -X POST http://localhost:5000/api/auth/login \
 - **BlockingStrategy** - Блокировка/снятие
 - **PledgeStrategy** - Залог/снятие залога
 - **EmissionStrategy** - Первичное размещение
+
+### Справочники
+
+Справочники мигрируются из старой базы:
+- **Категории акционеров** (RK11) - 21 категория
+- **Подразделения** (RK12) - 109 подразделений
+- **Типы эмиссий** (RK14) - простые именные, привилегированные
+- **Статусы держателей** (RK15) - 5 статусов
+- **Операции транзакций** - 18 операций (hardcoded с маппингом кодов из RK13)
 
 ## Документация API
 
@@ -186,7 +215,9 @@ npm run test:coverage       # С покрытием кода
 npm run test:e2e            # E2E тесты
 
 # Миграции
-npm run db:migrate
+npm run db:migrate              # Prisma миграции схемы
+npm run db:migrate-reference    # Миграция справочников из DBF
+npm run db:migrate-emitent      # Миграция данных эмитентов из DBF
 
 # Prisma Studio (GUI для БД)
 npm run db:studio

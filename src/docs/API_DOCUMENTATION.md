@@ -138,19 +138,6 @@ Authorization: Bearer <token>
 **Ошибки:**
 - `404 Not Found` - Эмитент не найден
 
-### DELETE `/api/emitents/:id`
-
-Удалить эмитента.
-
-**Параметры:**
-- `id` (path, number) - ID эмитента
-
-**Ответ (204 No Content):** Пустое тело
-
-**Ошибки:**
-- `400 Bad Request` - Невозможно удалить (есть связанные данные)
-- `404 Not Found` - Эмитент не найден
-
 ---
 
 ## 📄 Эмиссии (Emissions)
@@ -316,15 +303,6 @@ POST /api/transactions
 
 **Ответ (200 OK):** Обновленная эмиссия
 
-### DELETE `/api/emissions/:id`
-
-Удалить эмиссию.
-
-**Параметры:**
-- `id` (path, number) - ID эмиссии
-
-**Ответ (204 No Content)**
-
 ---
 
 ## 👤 Держатели (Holders)
@@ -332,6 +310,18 @@ POST /api/transactions
 ### GET `/api/holders`
 
 Получить список всех держателей.
+
+**Query параметры:**
+- `holderRole` (string, опционально) - Фильтр по роли: `OWNER`, `NOMINAL`, `MANAGER`, `PLEDGEE`
+- `isNominalHolder` (string, опционально) - Фильтр по номинальным держателям: `true`/`false`
+- `isManager` (string, опционально) - Фильтр по управляющим: `true`/`false`
+- `page` (string, опционально) - Номер страницы (для пагинации)
+- `limit` (string, опционально) - Количество записей на странице (для пагинации)
+
+**Примеры:**
+- `GET /api/holders?holderRole=NOMINAL`
+- `GET /api/holders?isNominalHolder=true`
+- `GET /api/holders?page=1&limit=10`
 
 **Ответ (200 OK):**
 ```json
@@ -377,6 +367,62 @@ POST /api/transactions
 
 **Ответ (200 OK):** Данные держателя
 
+### GET `/api/holders/:id/balance`
+
+Получить баланс держателя по ценным бумагам. По каждой позиции (эмитент/эмиссия) возвращаются: всего (total), заблокировано (blocked), в залоге (pledged), доступно для операций (available). В конце — сводка по всем позициям.
+
+**Параметры:**
+- `id` (path, number) - ID держателя
+- `emitentId` (query, number, опционально) - Фильтр по эмитенту (только позиции этого эмитента)
+
+**Пример:** `GET /api/holders/5/balance`  
+**Пример с эмитентом:** `GET /api/holders/5/balance?emitentId=1`
+
+**Ответ (200 OK):**
+```json
+{
+  "holderId": 5,
+  "positions": [
+    {
+      "securityId": 10,
+      "emitent": { "id": 1, "fullName": "ООО «Пример»", "shortName": "Пример" },
+      "emission": { "id": 1, "regNumber": "1-1", "type": { "name": "Простые" } },
+      "quantity": 1000,
+      "balance": {
+        "total": 1000,
+        "blocked": 200,
+        "pledged": 0,
+        "available": 800
+      }
+    }
+  ],
+  "summary": {
+    "totalQuantity": 1000,
+    "totalBlocked": 200,
+    "totalPledged": 0,
+    "totalAvailable": 800
+  }
+}
+```
+
+### GET `/api/holders/:id/dividends`
+
+Получить список дивидендов одного держателя (дивиденды, по которым у держателя есть начисление).
+
+**Параметры:**
+- `id` (path, number) - ID держателя
+
+**Query параметры:**
+- `emitentId` (number, опционально) - Фильтр по эмитенту
+- `startDate` (string, опционально) - Начальная дата (ISO 8601)
+- `endDate` (string, опционально) - Конечная дата (ISO 8601)
+- `page`, `limit` (опционально) - Пагинация
+
+**Пример:** `GET /api/holders/5/dividends`  
+**Пример с фильтрами:** `GET /api/holders/5/dividends?emitentId=1&page=1&limit=20`
+
+**Ответ (200 OK):** Как у `GET /api/dividends` при передаче `holderId`: массив дивидендов (или объект с пагинацией), в каждом дивиденде в `transactions` — только транзакция этого держателя.
+
 ### GET `/api/holders/:id/securities`
 
 Получить ценные бумаги держателя.
@@ -419,14 +465,18 @@ POST /api/transactions
 - `actualAddress` (string, опционально) - Фактический адрес
 - `legalAddress` (string, опционально) - Юридический адрес
 - `phoneNumber` (string, опционально) - Телефон
-- `email` (string, опционально) - Email
+- `email` (string, опционально) - Email (валидный формат)
 - `passportType` (string, опционально) - Тип паспорта
 - `passportNumber` (string, опционально) - Номер паспорта
 - `passportAgency` (string, опционально) - Орган выдачи
 - `inn` (string, опционально) - ИНН
 - `typeId` (integer, **обязательно**, > 0) - ID типа держателя
 - `statusId` (integer, опционально, > 0) - ID статуса
-- `districtId` (integer, опционально, > 0) - ID региона
+- `districtId` (integer, опционально, > 0) - ID региона (подразделения)
+- `holderRole` (enum, опционально) - Роль держателя: `OWNER`, `NOMINAL`, `MANAGER`, `PLEDGEE`
+- `isNominalHolder` (boolean, опционально) - Является ли номинальным держателем
+- `isManager` (boolean, опционально) - Является ли управляющим
+- `depositoryId` (integer, опционально, > 0) - ID депозитария (если указан, должен существовать)
 
 **Ответ (201 Created):** Созданный держатель
 
@@ -440,15 +490,6 @@ POST /api/transactions
 **Запрос:** Частичное обновление
 
 **Ответ (200 OK):** Обновленный держатель
-
-### DELETE `/api/holders/:id`
-
-Удалить держателя.
-
-**Параметры:**
-- `id` (path, number) - ID держателя
-
-**Ответ (204 No Content)**
 
 ---
 
@@ -495,15 +536,6 @@ POST /api/transactions
 
 **Ответ (200 OK):** Обновленный тип
 
-#### DELETE `/api/holders/types/:id`
-
-Удалить тип держателя.
-
-**Параметры:**
-- `id` (path, number) - ID типа
-
-**Ответ (204 No Content)**
-
 ---
 
 #### GET `/api/holders/statuses`
@@ -533,9 +565,17 @@ POST /api/transactions
 
 Обновить статус держателя.
 
-#### DELETE `/api/holders/statuses/:id`
+**Параметры:**
+- `id` (path, number) - ID статуса
 
-Удалить статус держателя.
+**Запрос:**
+```json
+{
+  "name": "Обновленное название"
+}
+```
+
+**Ответ (200 OK):** Обновленный статус
 
 ---
 
@@ -566,9 +606,17 @@ POST /api/transactions
 
 Обновить регион.
 
-#### DELETE `/api/holders/districts/:id`
+**Параметры:**
+- `id` (path, number) - ID региона
 
-Удалить регион.
+**Запрос:**
+```json
+{
+  "name": "Обновленное название"
+}
+```
+
+**Ответ (200 OK):** Обновленный регион
 
 ---
 
@@ -819,6 +867,13 @@ POST /api/transactions
 - `amount` (number, опционально, nullable, >= 0) - Сумма сделки
 - `contractDate` (string, **обязательно**) - Дата договора (ISO 8601)
 - `isExchange` (boolean, опционально, default: false) - Является ли биржевой сделкой
+- `incomingDocumentIds` (array of integer, опционально) - Массив ID уже созданных входящих документов для привязки к транзакции
+
+**Привязка входящих документов:**
+- Входящие документы создаются отдельно через API входящих документов (`POST /api/documents/incoming`).
+- При создании транзакции можно передать массив `incomingDocumentIds` — ID уже созданных документов.
+- Система привязывает выбранные документы к созданной транзакции, устанавливает статус `PROCESSED` и дату обработки.
+- Документ должен существовать и не быть привязан к другой транзакции; иначе вернётся ошибка 400.
 
 **Важно:**
 - Для операций передачи: обязательны `holderFromId` и `holderToId`
@@ -871,10 +926,28 @@ POST /api/transactions
 - Требуется: `holderFromId` (залогодатель), `holderToId` (залогодержатель)
 - Что происходит: создается запись `SecurityPledge`, доступные акции уменьшаются
 
-**Ответ (201 Created):** Созданная транзакция с полными данными
+**Ответ (201 Created):** Созданная транзакция с полными данными, включая массив `incomingDocuments` (если при создании были указаны `incomingDocumentIds`).
+
+**Пример ответа с привязанными входящими документами:**
+```json
+{
+  "id": 123,
+  "operationId": 1,
+  "quantity": 100,
+  "incomingDocuments": [
+    {
+      "id": 45,
+      "incomingNumber": "IN-2026-000001",
+      "documentName": "Передаточное распоряжение №123",
+      "status": "PROCESSED"
+    }
+  ],
+  ...
+}
+```
 
 **Ошибки:**
-- `400 Bad Request` - Ошибка валидации или недостаточно доступных акций
+- `400 Bad Request` - Ошибка валидации, недостаточно доступных акций, входящий документ не найден или уже привязан к другой транзакции
 
 ---
 
@@ -886,10 +959,14 @@ POST /api/transactions
 
 **Query параметры:**
 - `emitentId` (number, опционально) - Фильтр по эмитенту
+- `holderId` (number, опционально) - Фильтр по держателю: только дивиденды, по которым есть начисление этому держателю (в ответе у каждого дивиденда в `transactions` — только транзакция этого держателя)
 - `startDate` (string, опционально) - Начальная дата (ISO 8601)
 - `endDate` (string, опционально) - Конечная дата (ISO 8601)
+- `page`, `limit` (опционально) - Пагинация
 
 **Пример:** `GET /api/dividends?emitentId=1&startDate=2024-01-01T00:00:00.000Z`
+
+**Пример (дивиденды одного держателя):** `GET /api/dividends?holderId=5`
 
 **Ответ (200 OK):**
 ```json
@@ -897,7 +974,7 @@ POST /api/transactions
   {
     "id": 1,
     "title": "Дивиденды за 2024 год",
-    "type": 1,
+    "withTax": true,
     "emitentId": 1,
     "sharePrice": 100,
     "percent": 5,
@@ -915,10 +992,10 @@ POST /api/transactions
 ]
 ```
 
-**Примечание:** Поля `emissionTypeId`, `holderTypeId`, `districtId` используются только для фильтрации при создании дивидендов, но не сохраняются в БД. Вычисляемые поля:
+**Примечание:** Поля `emissionTypeId`, `holderTypeId`, `districtId` используются только для фильтрации при создании дивидендов (все опциональны, кроме `emissionTypeId`), в БД не сохраняются. Вычисляемые поля:
 - `amountShare` - общее количество акций
 - `amountShareCredited` - начисленная сумма (amountShare * sharePrice)
-- `amountShareDebited` - удержанная сумма (налог, если type = 1)
+- `amountShareDebited` - удержанная сумма (налог, если withTax = true)
 - `amountPay` - сумма к выплате
 
 ### GET `/api/dividends/:id`
@@ -933,7 +1010,7 @@ POST /api/transactions
 {
   "id": 1,
   "title": "Дивиденды за 2024 год",
-  "type": 1,
+  "withTax": true,
   "emitentId": 1,
   "sharePrice": 100,
   "percent": 5,
@@ -968,15 +1045,29 @@ POST /api/transactions
 
 Начислить дивиденды держателям акций.
 
-**Запрос:**
+**Запрос (все акционеры по типу эмиссии):**
 ```json
 {
   "title": "Дивиденды за 2024 год",
-  "type": 1,
+  "withTax": true,
+  "emitentId": 1,
+  "emissionTypeId": 1,
+  "sharePrice": 100,
+  "percent": 5,
+  "monthYear": "2024-12",
+  "dateCloseReestr": "2024-12-31T23:59:59.999Z"
+}
+```
+
+**Запрос (с фильтром по типу держателя и региону):**
+```json
+{
+  "title": "Дивиденды за 2024 год",
+  "withTax": true,
   "emitentId": 1,
   "emissionTypeId": 1,
   "holderTypeId": 1,
-  "districtId": null,
+  "districtId": 2,
   "sharePrice": 100,
   "percent": 5,
   "monthYear": "2024-12",
@@ -986,13 +1077,13 @@ POST /api/transactions
 
 **Поля:**
 - `title` (string, **обязательно**) - Название
-- `type` (integer, **обязательно**, > 0) - Тип дивиденда
+- `withTax` (boolean, **обязательно**) - С удержанием налога (`true`) или без (`false`)
 - `emitentId` (integer, **обязательно**, > 0) - ID эмитента
-- `emissionTypeId` (integer, **обязательно**, > 0) - ID типа эмиссии
-- `holderTypeId` (integer, **обязательно**, > 0) - ID типа держателя
-- `districtId` (integer, опционально, > 0) - ID региона (для фильтрации)
-- `sharePrice` (number, **обязательно**, > 0) - Цена акции
-- `percent` (number, опционально, >= 0) - Процент
+- `emissionTypeId` (integer, **обязательно**, > 0) - ID типа эмиссии (обыкновенные/привилегированные и т.д.)
+- `holderTypeId` (integer, опционально, > 0) - ID типа держателя; если не указан — в расчёт попадают **все** акционеры по выбранной эмиссии
+- `districtId` (integer, опционально, > 0) - ID региона; если указан — только держатели из этого региона
+- `sharePrice` (number, **обязательно**, > 0) - Сумма дивидендов на одну акцию
+- `percent` (number, опционально, >= 0) - Процент удержания (налог); обязателен при `withTax: true` для расчёта
 - `monthYear` (string, **обязательно**) - Месяц/год (формат: "YYYY-MM")
 - `dateCloseReestr` (string, **обязательно**) - Дата закрытия реестра (ISO 8601)
 
@@ -1002,7 +1093,7 @@ POST /api/transactions
   "dividend": {
     "id": 1,
     "title": "Дивиденды за 2024 год",
-    "type": 1,
+    "withTax": true,
     "emitentId": 1,
     "sharePrice": 100,
     "percent": 5,
@@ -1029,9 +1120,34 @@ POST /api/transactions
 ```
 
 **Примечание:** При создании дивидендов система автоматически:
-- Фильтрует держателей по `emissionTypeId`, `holderTypeId`, `districtId`
-- Вычисляет суммы для каждого держателя
-- Создает транзакции дивидендов для всех подходящих держателей
+- Выбирает все ценные бумаги эмитента с указанным типом эмиссии (`emissionTypeId`)
+- При указании `holderTypeId` — оставляет только держателей этого типа; при отсутствии — учитываются все акционеры
+- При указании `districtId` — дополнительно фильтрует по региону держателя
+- Считает для каждого держателя: количество акций, начисленную сумму, удержание (при `withTax`), сумму к выплате
+- Создаёт одну запись дивиденда и по одной транзакции на каждого подходящего держателя
+
+#### Пошаговая инструкция: начисление дивидендов
+
+1. **Подготовка данных**
+   - Узнайте ID эмитента (`GET /api/emitents`) и ID типа эмиссии (`GET /api/emission-types`).
+   - Определите сумму дивидендов на одну акцию (`sharePrice`) и при необходимости процент удержания (`percent`).
+   - Выберите дату закрытия реестра (`dateCloseReestr`) в формате ISO 8601.
+
+2. **Варианты расчёта**
+   - **Все акционеры:** не передавайте `holderTypeId` и `districtId`. В расчёт попадут все держатели ценных бумаг выбранного типа эмиссии этого эмитента.
+   - **Только физлица:** передайте `holderTypeId` с ID типа «Физическое лицо» (значение из справочника типов держателей).
+   - **Только определённый регион:** передайте `holderTypeId` и при необходимости `districtId` для ограничения по региону.
+
+3. **Отправка запроса**
+   - `POST /api/dividends` с телом из примера выше.
+   - Заголовок: `Authorization: Bearer <token>`, `Content-Type: application/json`.
+
+4. **Результат**
+   - В ответе — созданный объект `dividend` (сводные суммы по всем отобранным держателям) и массив `transactions` — по одной строке на каждого акционера с его долей и суммой к выплате.
+   - Детали по конкретному начислению: `GET /api/dividends/:id` (вернёт дивиденд и все транзакции с данными держателей).
+
+5. **Ошибки**
+   - `400 Bad Request` с текстом «Акционеры не найдены по указанным критериям» — по заданным фильтрам нет ни одной ценной бумаги; ослабьте фильтры (уберите `holderTypeId` или `districtId`) или проверьте данные эмитента и эмиссий.
 
 ---
 
@@ -1052,25 +1168,142 @@ POST /api/transactions
 }
 ```
 
-### GET `/api/reports/extract/:emitentId`
+### GET `/api/reports/extract/:emitentId/:holderId`
 
-Выписка из реестра по эмитенту.
+Выписка из реестра. Обязательны эмитент и держатель. Возвращает данные эмитента, данные держателя, список эмиссий акций с балансом и процентом от выпуска, акции принятые в залог.
+
+**Расчёт процента в выписке:**  
+- `totalIssued` — объём выпуска эмиссии (`emission.startCount`).  
+- `percentOfTotal` — **доля от выпуска**: `(quantity / totalIssued) × 100` (сколько процентов от всех выпущенных акций этой эмиссии принадлежит держателю).
 
 **Параметры:**
 - `emitentId` (path, number) - ID эмитента
+- `holderId` (path, number) - ID держателя
 
-**Query параметры:**
-- `emissionTypeId` (number, опционально) - Фильтр по типу эмиссии
-- `emissionId` (number, опционально) - Фильтр по эмиссии
-- `minPercent` (number, опционально) - Минимальный процент владения
+**Пример:** `GET /api/reports/extract/1/5`
 
-**Пример:** `GET /api/reports/extract/1?emissionTypeId=1&minPercent=5`
+**Ответ (200 OK):**
+```json
+{
+  "emitent": {
+    "id": 1,
+    "fullName": "ООО «Пример»",
+    "shortName": "Пример",
+    "directorCompany": "...",
+    "legalAddress": "...",
+    "postalAddress": "...",
+    "phoneNumber": "...",
+    "email": "...",
+    "bankName": "...",
+    "bankAccount": "...",
+    "idNumber": "...",
+    "capital": 1000000,
+    "contractDate": "..."
+  },
+  "holder": {
+    "id": 5,
+    "name": "Иванов Иван Иванович",
+    "actualAddress": "...",
+    "legalAddress": "...",
+    "type": { "id": 1, "name": "Физ. лицо" },
+    "status": { ... },
+    "district": { ... },
+    ...
+  },
+  "emissions": [
+    {
+      "securityId": 10,
+      "emission": { "id": 1, "regNumber": "1-1", "nominal": 100, "type": { "name": "Простые" } },
+      "quantity": 1000,
+      "totalIssued": 10000,
+      "percentOfTotal": 10,
+      "purchasedDate": "2024-01-15T00:00:00.000Z",
+      "balance": {
+        "total": 1000,
+        "blocked": 200,
+        "pledged": 0,
+        "available": 800
+      }
+    }
+  ],
+  "acceptedInPledge": [
+    {
+      "pledgeId": 1,
+      "pledgerId": 7,
+      "pledgerName": "Петров П.П.",
+      "emission": { "id": 1, "regNumber": "1-1", "nominal": 100, "type": { "name": "Простые" } },
+      "pledgedQuantity": 150,
+      "totalIssued": 10000,
+      "percentOfTotal": 1.5
+    }
+  ]
+}
+```
 
-**Ответ (200 OK):** Выписка из реестра с данными о держателях и их долях
+### GET `/api/reports/transfer-order/:transactionId`
+
+Отчёт для передаточного распоряжения. Данные берутся из транзакции передачи: эмитент (обязательно), кто передал (holderFrom), кто принял (holderTo), передаваемые ценные бумаги (эмиссия, количество, вид операции, дата договора), привязанные входящие документы.
+
+**Параметры:**
+- `transactionId` (path, number) - ID транзакции (должна быть операцией передачи: купля-продажа, дарение, передача и т.д.)
+
+**Пример:** `GET /api/reports/transfer-order/123`
+
+**Ответ (200 OK):**
+```json
+{
+  "emitent": {
+    "id": 1,
+    "fullName": "ООО «Пример»",
+    "shortName": "Пример",
+    "directorCompany": "...",
+    "legalAddress": "...",
+    "postalAddress": "...",
+    "phoneNumber": "...",
+    "email": "...",
+    "bankName": "...",
+    "bankAccount": "...",
+    "idNumber": "..."
+  },
+  "holderFrom": {
+    "id": 5,
+    "name": "Иванов Иван Иванович",
+    "actualAddress": "...",
+    "legalAddress": "...",
+    "type": { "id": 1, "name": "Физ. лицо" },
+    "status": { ... },
+    "district": { ... }
+  },
+  "holderTo": {
+    "id": 7,
+    "name": "Петров Петр Петрович",
+    ...
+  },
+  "securities": [
+    {
+      "emission": { "id": 1, "regNumber": "1-1", "nominal": 100, "type": { "name": "Простые" } },
+      "quantity": 500,
+      "operation": "Купля-продажа",
+      "operationCode": "SALE",
+      "contractDate": "2025-01-15T00:00:00.000Z",
+      "amount": 50000,
+      "isExchange": false
+    }
+  ],
+  "contractDate": "2025-01-15T00:00:00.000Z",
+  "incomingDocuments": [
+    { "id": 1, "incomingNumber": "IN-2025-000001", "documentName": "Передаточное распоряжение", "receivedDate": "...", "content": "...", "status": "PROCESSED" }
+  ]
+}
+```
+
+**Ошибки:**
+- `400` - Транзакция не является передачей (нет holderFrom/holderTo или operation.group !== 'transfer')
+- `404` - Транзакция не найдена
 
 ### GET `/api/reports/owners/:emitentId`
 
-Реестр собственников по эмитенту.
+Реестр собственников по эмитенту и акции, принятые в залог.
 
 **Параметры:**
 - `emitentId` (path, number) - ID эмитента
@@ -1079,7 +1312,51 @@ POST /api/transactions
 - `emissionId` (number, опционально) - Фильтр по эмиссии
 - `minPercent` (number, опционально) - Минимальный процент владения
 
-**Ответ (200 OK):** Реестр собственников с расчетом процентов владения
+**Ответ (200 OK):** Объект с двумя полями:
+- `owners` — реестр собственников (список позиций с процентами, паспорт, адрес)
+- `acceptedInPledge` — акции, принятые в залог
+
+**Расчёт процентов в реестре собственников (owners):**  
+- `percentage` — **доля среди размещённых в выборке**: `(quantity / сумма quantity по всем строкам реестра) × 100`. Показывает, какой процент от общего количества акций в списке принадлежит этому держателю.  
+- `totalIssued` — объём выпуска эмиссии (`emission.startCount`).  
+- `percentOfTotal` — **доля от выпуска** (как в выписке): `(quantity / totalIssued) × 100` — сколько процентов от выпущенных акций этой эмиссии у держателя.
+
+Таким образом, в выписке и в реестре `percentOfTotal` считается одинаково (от выпуска); разница только у `percentage` в реестре (от суммы в выборке).
+
+```json
+{
+  "owners": [
+    {
+      "id": 1,
+      "holderId": 5,
+      "holderName": "Иванов И.И.",
+      "holderType": { "id": 1, "name": "Физ. лицо" },
+      "country": "Россия",
+      "commonQuantity": 1000,
+      "commonNominal": 100000,
+      "preferredQuantity": 0,
+      "preferredNominal": 0,
+      "percentage": 10.5,
+      "totalIssued": 10000,
+      "percentOfTotal": 10,
+      "balance": { "total": 1000, "blocked": 0, "pledged": 200, "available": 800 },
+      "passport": "...",
+      "address": "..."
+    }
+  ],
+  "acceptedInPledge": [
+    {
+      "pledgeId": 1,
+      "pledgeeId": 7,
+      "pledgeeName": "ООО Залогодержатель",
+      "pledgerId": 5,
+      "pledgerName": "Иванов И.И.",
+      "emission": { "id": 1, "regNumber": "1-1", "nominal": 100, "type": { "name": "Простые" } },
+      "pledgedQuantity": 200
+    }
+  ]
+}
+```
 
 ### GET `/api/reports/account/:emitentId/:holderId`
 
@@ -1123,6 +1400,230 @@ POST /api/transactions
 
 ---
 
+## 📄 Входящие документы (Incoming Documents)
+
+Журнал учета входящих документов согласно Положению о ведении реестра (п. 86, 277). Документы ведутся **по эмитенту** (`emitentId`): каждый документ привязан к эмитенту, нумерация входящих номеров (IN-{ГОД}-{НОМЕР}) уникальна в рамках эмитента.
+
+### Статусы входящих документов
+
+| Код | Название | Описание |
+|-----|----------|----------|
+| `PENDING` | Ожидает обработки | Документ зарегистрирован в системе и ожидает обработки. Документ еще не привязан к транзакции. |
+| `PROCESSED` | Обработан | Документ успешно обработан и привязан к транзакции. Операция по документу выполнена в реестре. |
+| `REJECTED` | Отклонен | Документ отклонен. Причины: несоответствие требованиям, недостающие данные, отказ эмитента или другие основания для отклонения. |
+
+**Жизненный цикл:** при создании → `PENDING` → при привязке к транзакции → `PROCESSED`, либо вручную → `REJECTED`.
+
+### GET `/api/documents/statuses`
+
+Получить справочник статусов входящих документов с описаниями (для отображения в UI).
+
+**Ответ (200 OK):**
+```json
+[
+  {
+    "code": "PENDING",
+    "name": "Ожидает обработки",
+    "description": "Документ зарегистрирован в системе и ожидает обработки. Документ еще не привязан к транзакции.",
+    "color": "warning"
+  },
+  {
+    "code": "PROCESSED",
+    "name": "Обработан",
+    "description": "Документ успешно обработан и привязан к транзакции. Операция по документу выполнена в реестре.",
+    "color": "success"
+  },
+  {
+    "code": "REJECTED",
+    "name": "Отклонен",
+    "description": "Документ отклонен. Причины: несоответствие требованиям, недостающие данные, отказ эмитента или другие основания для отклонения.",
+    "color": "error"
+  }
+]
+```
+
+---
+
+### GET `/api/documents/incoming`
+
+Получить список входящих документов с фильтрацией.
+
+**Query параметры:**
+- `emitentId` (number, опционально) - Фильтр по эмитенту (рекомендуется указывать для выборки документов по реестру)
+- `status` (string, опционально) - Фильтр по статусу: `PENDING`, `PROCESSED`, `REJECTED` (см. таблицу статусов выше)
+- `fromHolderId` (number, опционально) - Фильтр по держателю-отправителю
+- `startDate` (string, опционально) - Дата начала периода (ISO 8601)
+- `endDate` (string, опционально) - Дата окончания периода (ISO 8601)
+
+**Пример:** `GET /api/documents/incoming?emitentId=1&status=PENDING`
+
+**Ответ (200 OK):**
+```json
+[
+  {
+    "id": 1,
+    "emitentId": 1,
+    "emitent": { "id": 1, "fullName": "ООО «Пример»", "shortName": "Пример" },
+    "incomingNumber": "IN-2026-000001",
+    "documentName": "Передаточное распоряжение №123",
+    "receivedDate": "2026-01-27T10:00:00.000Z",
+    "status": "PENDING",
+    "fromHolder": {
+      "id": 5,
+      "name": "Иванов Иван Иванович"
+    },
+    "transaction": null
+  }
+]
+```
+
+---
+
+### GET `/api/documents/incoming/:id`
+
+Получить входящий документ по ID.
+
+**Параметры:**
+- `id` (path, number) - ID документа
+
+**Ответ (200 OK):**
+```json
+{
+  "id": 1,
+  "incomingNumber": "IN-2026-000001",
+  "documentName": "Передаточное распоряжение №123",
+  "receivedDate": "2026-01-27T10:00:00.000Z",
+  "status": "PROCESSED",
+  "processedDate": "2026-01-27T11:00:00.000Z",
+  "outgoingNumber": "OUT-2026-001",
+  "processedBy": "Петров П.П.",
+  "content": "Передача 100 акций",
+  "fromHolder": {
+    "id": 5,
+    "name": "Иванов Иван Иванович"
+  },
+  "transaction": {
+    "id": 123,
+    "operation": {
+      "name": "Купля-продажа"
+    }
+  }
+}
+```
+
+**Ошибки:**
+- `404 Not Found` - Документ не найден
+
+---
+
+### POST `/api/documents/incoming`
+
+Создать новый входящий документ. Документ сохраняется по эмитенту (`emitentId`); входящий номер генерируется автоматически в рамках эмитента.
+
+**Запрос:**
+```json
+{
+  "emitentId": 1,
+  "documentName": "Передаточное распоряжение №123",
+  "receivedDate": "2026-01-27T10:00:00.000Z",
+  "fromHolderId": 5,
+  "content": "Передача 100 акций"
+}
+```
+
+**Поля:**
+- `emitentId` (number, **обязательно**) - ID эмитента, к реестру которого относится документ
+- `documentName` (string, **обязательно**) - Наименование документа
+- `receivedDate` (string, опционально) - Дата получения (ISO 8601). Если не указана, используется текущая дата
+- `fromHolderId` (number, опционально) - ID держателя-отправителя
+- `content` (string, опционально) - Краткое содержание документа
+
+**Ответ (201 Created):** Созданный документ со статусом `PENDING` (в т.ч. поле `emitent`)
+
+**Ошибки:**
+- `400 Bad Request` - Ошибка валидации
+- `404 Not Found` - Эмитент или держатель не найден (если указан `fromHolderId`)
+
+---
+
+### PUT `/api/documents/incoming/:id`
+
+Обновить входящий документ (прикрепить к транзакции, изменить статус и т.д.).
+
+**Параметры:**
+- `id` (path, number) - ID документа
+
+**Запрос:**
+```json
+{
+  "status": "PROCESSED",
+  "transactionId": 123,
+  "processedDate": "2026-01-27T11:00:00.000Z",
+  "outgoingNumber": "OUT-2026-001",
+  "processedBy": "Петров П.П."
+}
+```
+
+**Поля (все опциональны):**
+- `status` (string) - Новый статус: `PENDING`, `PROCESSED`, `REJECTED` (см. таблицу статусов выше)
+- `transactionId` (number) - ID транзакции, к которой прикрепляется документ
+- `processedDate` (string) - Дата обработки (ISO 8601). Если статус меняется на `PROCESSED` и дата не указана, устанавливается текущая дата
+- `outgoingNumber` (string) - Исходящий номер документа
+- `processedBy` (string) - ФИО сотрудника, обработавшего документ
+
+**Ответ (200 OK):** Обновленный документ с полными данными
+
+**Ошибки:**
+- `400 Bad Request` - Ошибка валидации
+- `404 Not Found` - Документ или транзакция не найдены
+
+**Важно:**
+- Документ можно прикрепить только к одной транзакции (связь 1:1)
+- При изменении статуса на `PROCESSED` автоматически устанавливается `processedDate`, если он не указан
+
+---
+
+## 📜 Сертификаты (Certificates)
+
+### Статусы сертификатов
+
+| Код | Название | Описание |
+|-----|----------|----------|
+| `VALID` | Действителен | Сертификат выдан и действителен. Держатель имеет действующий сертификат на указанное количество ценных бумаг. |
+| `LOST` | Утрачен | Сертификат утрачен (утерян держателем). Может быть выдан новый сертификат взамен утраченного. |
+| `CANCELLED` | Погашен | Сертификат погашен. Причины: обмен на новый, передача ценных бумаг, погашение акций и т.д. |
+| `REPLACED` | Заменен | Сертификат был заменен новым. Применяется к утраченным, взамен которых выдан дубликат. |
+
+**Жизненный цикл:** при выдаче → `VALID` → `LOST` (при утрате) → `REPLACED` (при выдаче дубликата); либо `VALID` → `CANCELLED` (при погашении).
+
+### GET `/api/certificates/statuses`
+
+Получить справочник статусов сертификатов с описаниями.
+
+**Ответ (200 OK):** Массив объектов `{ code, name, description, color }` для каждого статуса (VALID, LOST, CANCELLED, REPLACED).
+
+---
+
+## 📦 Сводные приказы на депонирование (Deposit Orders)
+
+### Статусы приказов на депонирование
+
+| Код | Название | Описание |
+|-----|----------|----------|
+| `PENDING` | Ожидает обработки | Сводный приказ создан и ожидает обработки. Операции депонирования еще не выполнены. |
+| `PROCESSED` | Обработан | Сводный приказ обработан. Все операции выполнены, транзакции созданы. |
+| `REJECTED` | Отклонен | Приказ отклонен. Операции не выполнены. Причины: несоответствие требованиям, ошибки в данных. |
+
+**Жизненный цикл:** при создании → `PENDING` → при обработке → `PROCESSED`, либо → `REJECTED`.
+
+### GET `/api/deposits/statuses`
+
+Получить справочник статусов сводных приказов с описаниями.
+
+**Ответ (200 OK):** Массив объектов `{ code, name, description, color }` для каждого статуса (PENDING, PROCESSED, REJECTED).
+
+---
+
 ## ❌ Обработка ошибок
 
 Все ошибки возвращаются в едином формате:
@@ -1139,7 +1640,6 @@ POST /api/transactions
 
 - `200 OK` - Успешный запрос
 - `201 Created` - Ресурс создан
-- `204 No Content` - Успешное удаление
 - `400 Bad Request` - Ошибка валидации или бизнес-логики
 - `401 Unauthorized` - Требуется аутентификация или неверный токен
 - `404 Not Found` - Ресурс не найден
@@ -1217,23 +1717,60 @@ fetch('/api/emitents', {
 
 5. **Баланс акций**: Баланс рассчитывается автоматически на основе всех транзакций. При каждой операции проверяется доступность акций.
 
+6. **Справочники статусов**: Для отображения статусов в UI используйте endpoints:
+   - `GET /api/documents/statuses` — статусы входящих документов (PENDING, PROCESSED, REJECTED)
+   - `GET /api/certificates/statuses` — статусы сертификатов (VALID, LOST, CANCELLED, REPLACED)
+   - `GET /api/deposits/statuses` — статусы сводных приказов (PENDING, PROCESSED, REJECTED)
+
 ---
 
-## 📚 Дополнительная документация
+## 📚 Просмотр и экспорт документации
 
-Для интерактивной документации Swagger доступен по адресу:
-- **Swagger UI**: `http://localhost:5000/api-docs` (или ваш production URL)
-- **OpenAPI JSON**: `http://localhost:5000/openapi.json` (OpenAPI спецификация в формате JSON)
-- **Swagger JSON**: `http://localhost:5000/api-docs.json` (альтернативный путь к OpenAPI спецификации)
+### Как вывести документацию в браузере
 
-В Swagger UI можно:
-- Просмотреть все endpoints
-- Увидеть схемы запросов и ответов
-- Протестировать API прямо из браузера
-- Авторизоваться через JWT токен
+1. Запустите сервер (например, `npm run dev`).
+2. Откройте в браузере:
+   - **Swagger UI**: `http://localhost:5000/api-docs`  
+     Здесь отображаются все методы, параметры и **примеры значений** (path, query, описание периода).
+3. В Swagger UI:
+   - Разверните нужный метод (например, **Reports** → **GET /api/reports/owners/{emitentId}**).
+   - В блоке **Parameters** видны примеры: `emitentId: 1`, `startDate: "2025-01-01"`, `endDate: "2025-12-31"` и т.д.
+   - Нажмите **Try it out**, подставьте значения и **Execute** — можно сразу отправить запрос и увидеть ответ.
 
-**OpenAPI JSON endpoints** (`/openapi.json` и `/api-docs.json`) полезны для:
-- Интеграции с инструментами типа OpenAI
-- Генерации клиентских SDK
-- Импорта в Postman, Insomnia и другие API-клиенты
-- Автоматизированной документации
+### Примеры запросов с параметрами (отчёты)
+
+| Отчёт | Метод | Пример URL с параметрами |
+|-------|--------|---------------------------|
+| Реестр собственников | GET | `/api/reports/owners/1?startDate=2025-01-01&endDate=2025-12-31` |
+| Реестр собственников (фильтры) | GET | `/api/reports/owners/1?emissionId=2&minPercent=5&startDate=2025-06-01&endDate=2025-06-30` |
+| Реестр акционеров | GET | `/api/reports/shareholder-register/1?startDate=2025-01-01&endDate=2025-12-31` |
+| Реестр владельцев именных ЦБ | GET | `/api/reports/nominal-holders/1?startDate=2025-01-01&endDate=2025-12-31` |
+| Реестр по номерам ЦБ | GET | `/api/reports/nominal-holders-by-emission/1?emissionId=2&startDate=2025-01-01&endDate=2025-12-31` |
+| Выписка из реестра | GET | `/api/reports/extract/1/5?startDate=2025-01-01&endDate=2025-12-31` |
+| Лицевой счёт | GET | `/api/reports/account/1/5?startDate=2025-01-01&endDate=2025-12-31` |
+| Регистрационный журнал | GET | `/api/reports/journal/1?startDate=2025-01-01&endDate=2025-12-31&emissionId=2` |
+| Dashboard за период | GET | `/api/reports/dashboard?startDate=2025-01-01&endDate=2025-12-31` |
+| Квартальный отчёт | GET | `/api/reports/quarterly?year=2025&quarter=1` или `?startDate=2025-01-01&endDate=2025-03-31` |
+
+Полный базовый URL: `http://localhost:5000` (или ваш хост). Заголовок: `Authorization: Bearer <token>`.
+
+### Экспорт спецификации (OpenAPI)
+
+- **OpenAPI JSON**: `http://localhost:5000/openapi.json` — скачивание/копирование спецификации в формате JSON.
+- **Swagger JSON**: `http://localhost:5000/api-docs.json` — тот же контент по альтернативному пути.
+
+Эти URL можно использовать для:
+- Импорта в **Postman**, **Insomnia** и другие API-клиенты (File → Import → Link).
+- Генерации клиентских SDK.
+- Печати или экспорта в PDF через сторонние сервисы (например, загрузка JSON на [editor.swagger.io](https://editor.swagger.io) и экспорт).
+
+### Кратко
+
+| Цель | Действие |
+|------|----------|
+| Посмотреть все методы и примеры параметров | Открыть `http://localhost:5000/api-docs` |
+| Скачать спецификацию (JSON) | Открыть `http://localhost:5000/openapi.json` и сохранить страницу |
+| Протестировать запрос с примерами | В Swagger UI нажать **Try it out** → подставить значения → **Execute** |
+| Получить справочник статусов документов | `GET /api/documents/statuses` |
+| Получить справочник статусов сертификатов | `GET /api/certificates/statuses` |
+| Получить справочник статусов приказов на депонирование | `GET /api/deposits/statuses` |

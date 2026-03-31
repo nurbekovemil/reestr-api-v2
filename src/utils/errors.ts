@@ -33,3 +33,9 @@ export class ForbiddenError extends AppError {
     super(message, 403, code);
   }
 }
+
+export class ConflictError extends AppError {
+  constructor(message: string = 'Конфликт данных', code?: string) {
+    super(message, 409, code);
+  }
+}

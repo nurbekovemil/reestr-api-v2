@@ -3,7 +3,7 @@ import { CreateDividendInput } from './dividends.schema';
 import { NotFoundError, BadRequestError } from '../../utils/errors';
 
 export const dividendsService = {
-  async create(data: CreateDividendInput) {
+  async create(data: CreateDividendInput, createdById?: number) {
     // Получить держателей по фильтрам
     let securities = await prisma.security.findMany({
       where: {
@@ -22,8 +22,10 @@ export const dividendsService = {
       },
     });
 
-    // Фильтр по типу держателя
-    securities = securities.filter((s) => s.holder.typeId === data.holderTypeId);
+    // Фильтр по типу держателя (если указан)
+    if (data.holderTypeId != null) {
+      securities = securities.filter((s) => s.holder.typeId === data.holderTypeId);
+    }
 
     // Фильтр по региону если указан
     if (data.districtId) {
@@ -43,22 +45,20 @@ export const dividendsService = {
     let amountShareDebited = 0;
     let amountPay = 0;
 
-    if (data.type === 1) {
-      // С удержанием налога
+    if (data.withTax) {
       amountShareDebited =
         ((data.percent || 0) / 100) * amountShareCredited;
       amountPay = amountShareCredited - amountShareDebited;
     } else {
-      // Без удержания
       amountPay = amountShareCredited;
     }
 
-    // Создать дивиденд
+    // Создать дивиденд (поле type используется только в расчётах, в БД не хранится)
     const dividend = await prisma.dividend.create({
       data: {
         title: data.title,
-        type: data.type,
         emitentId: data.emitentId,
+        withTax: data.withTax,
         sharePrice: data.sharePrice,
         percent: data.percent ?? null,
         amountShare,
@@ -67,6 +67,7 @@ export const dividendsService = {
         amountPay,
         monthYear: data.monthYear,
         dateCloseReestr: new Date(data.dateCloseReestr),
+        createdById: createdById ?? null,
       },
     });
 
@@ -78,7 +79,7 @@ export const dividendsService = {
         let shareDebited = 0;
         let holderAmountPay = 0;
 
-        if (data.type === 1) {
+        if (data.withTax) {
           shareDebited = ((data.percent || 0) / 100) * shareCredited;
           holderAmountPay = shareCredited - shareDebited;
         } else {
@@ -107,28 +108,58 @@ export const dividendsService = {
 
   async findAll(query?: {
     emitentId?: number;
+    holderId?: number;
     startDate?: Date;
     endDate?: Date;
   }) {
-    return prisma.dividend.findMany({
-      where: {
-        ...(query?.emitentId && { emitentId: query.emitentId }),
-        ...(query?.startDate &&
-          query?.endDate && {
-            dateCloseReestr: {
-              gte: query.startDate,
-              lte: query.endDate,
-            },
-          }),
-      },
-      include: {
-        emitent: {
-          select: {
-            id: true,
-            fullName: true,
-          },
+    const where = {
+      ...(query?.emitentId && { emitentId: query.emitentId }),
+      ...(query?.holderId && {
+        transactions: {
+          some: { holderId: query.holderId },
         },
-      },
+      }),
+      ...(query?.startDate &&
+        query?.endDate && {
+          dateCloseReestr: {
+            gte: query.startDate,
+            lte: query.endDate,
+          },
+        }),
+    };
+
+    const includeForHolder = query?.holderId
+      ? {
+          emitent: {
+            select: {
+              id: true,
+              fullName: true,
+            },
+          },
+          transactions: {
+            where: { holderId: query.holderId },
+            include: {
+              holder: {
+                select: {
+                  id: true,
+                  name: true,
+                },
+              },
+            },
+          },
+        }
+      : {
+          emitent: {
+            select: {
+              id: true,
+              fullName: true,
+            },
+          },
+        };
+
+    return prisma.dividend.findMany({
+      where,
+      include: includeForHolder,
       orderBy: {
         dateCloseReestr: 'desc',
       },

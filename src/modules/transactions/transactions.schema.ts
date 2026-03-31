@@ -11,6 +11,7 @@ export const createTransactionSchema = z.object({
     amount: z.number().nonnegative().optional().nullable(),
     contractDate: z.string().datetime('Неверный формат даты'),
     isExchange: z.boolean().optional().default(false),
+    documentId: z.number().int().positive().optional().nullable(),
   }),
 });
 
