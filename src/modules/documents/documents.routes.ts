@@ -138,6 +138,7 @@ router.get(
  *             properties:
  *               emitentId:
  *                 type: integer
+ *                 minimum: 1
  *               documentName:
  *                 type: string
  *               receivedDate:
@@ -145,8 +146,15 @@ router.get(
  *                 format: date-time
  *               fromHolderId:
  *                 type: integer
+ *                 nullable: true
  *               content:
  *                 type: string
+ *             example:
+ *               emitentId: 111
+ *               documentName: "Входящее заявление"
+ *               receivedDate: "2026-03-31T10:52:12.765Z"
+ *               fromHolderId: null
+ *               content: "Текст документа"
  *     responses:
  *       201:
  *         description: Документ создан
