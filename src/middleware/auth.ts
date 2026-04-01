@@ -1,18 +1,19 @@
-import { RequestHandler } from 'express';
+import { Request, RequestHandler } from 'express';
 import jwt from 'jsonwebtoken';
 import { config } from '../config';
 import { UnauthorizedError } from '../utils/errors';
 
-export interface AuthRequest extends Express.Request {
+export interface AuthRequest extends Request {
   user?: {
     id: number;
     login: string;
   };
 }
 
-export const authMiddleware: RequestHandler = (req: AuthRequest, res, next) => {
+export const authMiddleware: RequestHandler = (req, _res, next) => {
   try {
-    const authHeader = req.headers.authorization;
+    const authReq = req as AuthRequest;
+    const authHeader = authReq.headers.authorization;
     
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
       throw new UnauthorizedError('Токен не предоставлен');
@@ -21,7 +22,7 @@ export const authMiddleware: RequestHandler = (req: AuthRequest, res, next) => {
     const token = authHeader.substring(7);
     const decoded = jwt.verify(token, config.JWT_SECRET) as { id: number; login: string };
     
-    req.user = decoded;
+    authReq.user = decoded;
     next();
   } catch (error) {
     if (error instanceof jwt.JsonWebTokenError) {

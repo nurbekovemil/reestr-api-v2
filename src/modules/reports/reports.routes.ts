@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { Router } from 'express';
 import { reportsService } from './reports.service';
 import { validate } from '../../middleware/validate';

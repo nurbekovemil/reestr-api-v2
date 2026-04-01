@@ -48,7 +48,7 @@ app.options('*', cors());
 
 // Логирование для отладки CORS (только в development)
 if (config.NODE_ENV === 'development') {
-  app.use((req, res, next) => {
+  app.use((req, _res, next) => {
     if (req.method === 'OPTIONS') {
       console.log(`[CORS] OPTIONS request to ${req.path}`, {
         origin: req.headers.origin,
@@ -66,7 +66,7 @@ app.get('/health', (_req, res) => {
 
 // Swagger documentation
 // Middleware для заголовков (без редиректов — открывать строго http://localhost:5000/api-docs без слэша в конце)
-app.use('/api-docs', (req, res, next) => {
+app.use('/api-docs', (_req, res, next) => {
   const originalSetHeader = res.setHeader.bind(res);
   res.setHeader = function(name: string, value: string | number | string[]) {
     const nameLower = name.toLowerCase();
@@ -87,8 +87,6 @@ app.use('/api-docs', (req, res, next) => {
 const swaggerOptions = {
   customCss: '.swagger-ui .topbar { display: none }',
   customSiteTitle: 'Registrar API Documentation',
-  customCssUrl: false, // Отключаем внешние CSS
-  customJs: false, // Отключаем внешние JS
   swaggerOptions: {
     persistAuthorization: true,
     displayRequestDuration: true,

@@ -27,7 +27,7 @@ export const authService = {
     const token = jwt.sign(
       { id: user.id, login: user.login },
       config.JWT_SECRET,
-      { expiresIn: config.JWT_EXPIRES_IN }
+      { expiresIn: config.JWT_EXPIRES_IN as jwt.SignOptions['expiresIn'] }
     );
 
     return {

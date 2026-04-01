@@ -228,7 +228,7 @@ export async function getDbfFields(
       readMode: 'loose',
     });
     
-    const fields = dbf.fields.map(field => ({
+    const fields = dbf.fields.map((field: any) => ({
       name: field.name,
       type: field.type,
       length: field.length,
